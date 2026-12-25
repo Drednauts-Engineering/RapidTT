@@ -5,6 +5,7 @@
   bin/rapidtt levels MODEL                               which levels of precision fit on the machine
   bin/rapidtt serve MODEL[:LEVEL] [--cards N] [--port 8001] [--hosts A,B] [options of the server and of the engine]
   bin/rapidtt python ...                                 the Python of the runtime, with this tree and the cards (tests, tools/measure)
+  bin/rapidtt --version                                  what to name when something goes wrong
 
 --home DIR      where the runtime, the weights and machine.json are. Default: RAPIDTT_HOME, or ~/.local/share/rapidtt
 --machine FILE  another description of the machine than HOME/machine.json. Without any file the machine is looked at
@@ -26,7 +27,7 @@ import sys
 import threading
 import time
 
-from rapidtt import launch
+from rapidtt import __version__, launch
 from rapidtt.holders import holders
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -498,6 +499,7 @@ def serve(args, rest):
         check_there(plan, machine)
         check_free(plan, machine)                             # it names who has a card. The lock is for who starts at the same time
         locks = lock_cards(args.home, plan)
+        say(f'version {__version__}, an alpha version')
         say(f'{plan.model} ({plan.level}) on {plan.cards} card{"s"*(plan.cards > 1)}' +
             (f' of {" and ".join(machine.hosts)}' if machine.hosts != ['localhost'] else ''))
         # A closed terminal sends SIGHUP. Under nohup, which ignores it, the server goes on.
@@ -774,9 +776,21 @@ def python(args, rest):
         lock.close()
 
 
+def version():
+    """And the commit, if this tree is a checkout."""
+    text = f'RapidTT {__version__}'
+    if (ROOT/'.git').exists() and shutil.which('git'):
+        done = subprocess.run(['git', '-C', str(ROOT), 'log', '-1', '--format=%h'], capture_output=True, text=True)
+        text += f' ({done.stdout.strip()})' if done.stdout.strip() else ''
+    return text
+
+
 def arguments(argv):
     """(the command and its options, what is for the program behind it)"""
     import argparse
+    if argv == ['--version']:
+        print(version())
+        raise SystemExit(0)
     common = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
     common.add_argument('--home', type=Path, default=os.environ.get('RAPIDTT_HOME') or Path.home()/'.local/share/rapidtt')
     common.add_argument('--machine', metavar='FILE')

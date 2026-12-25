@@ -1,6 +1,6 @@
 """bin/rapidtt: how it looks at a machine, what it makes of its arguments, and how its server starts and ends, without cards. The last part
 runs the real frontend and two ranks with the toy engine, on a runtime that is this Python."""
-from contextlib import chdir, redirect_stderr
+from contextlib import chdir, redirect_stderr, redirect_stdout
 import io
 import json
 import os
@@ -16,7 +16,7 @@ import unittest
 from unittest.mock import patch
 import urllib.request
 
-from rapidtt import cli
+from rapidtt import __version__, cli
 from tests.srv_harness import release, wait_until
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -133,6 +133,11 @@ class Arguments(unittest.TestCase):
             self.assertEqual((opts.kv_slots, opts.kv_pool, opts.max_model_len), (16, 1048576, 1048576))
             with self.assertRaisesRegex(SystemExit, '32 rows'):
                 serve_worker._options(['--batch=33'])
+
+    def test_version(self):
+        with redirect_stdout(io.StringIO()) as said, self.assertRaises(SystemExit) as end:
+            cli.arguments(['--version'])
+        self.assertEqual((said.getvalue().split()[:2], end.exception.code), (['RapidTT', __version__], 0))
 
     def test_words_of_other_programs(self):
         with patch.dict(os.environ, RAPIDTT_HOME='/h'):
@@ -354,6 +359,7 @@ class Served(unittest.TestCase):
         for way in (signal.SIGINT, signal.SIGHUP):
             with self.subTest(way.name):
                 server, said = self.start()
+                self.assertIn(f'version {__version__}, an alpha version', said())
                 self.assertIn(f'{MODEL} (standard) on 4 cards', said())
                 self.assertEqual((self.ask(), sorted(self.ranks())), (200, [0, 1]))
                 server.send_signal(way)

@@ -4,6 +4,12 @@
 
 An inference engine for large language models on Blackhole p150 cards of Tenstorrent. It is used as an HTTP server that speaks the APIs of OpenAI and of Anthropic.
 
+> [!WARNING]
+> **This is an alpha version: 0.1.0-alpha.1.** It has been tried on one kind of machine only: two PCs with two P150A cards each. Commands, options and the format of the
+> weights can change without notice, and then the weights have to be downloaded again. Under a long load a card can still stop: the server ends then, and says how to reset
+> the cards. So do not rely on it yet for anything important. If something goes wrong, please open an issue, with what `bin/rapidtt --version` says and what the server has
+> printed at the end.
+
 - **Five models**: DeepSeek V4.1 Flash (1214), Muse Glimmer 1.5, Qwen4-35B-A3B, Mistral 5 Nano and Mistral 5 Flash. All of them read texts and pictures, and write texts.
 - **From one card to two hosts with two cards each.** Weights that have no room on the cards stay in the memory of the host (RAM), and the cards read them there by
   themselves. The number of cards, the RAM and the generation of PCIe are found out by themselves. You can also write them down (see "Writing the machine description yourself").
