@@ -49,7 +49,7 @@ class Stress(unittest.TestCase):
         self.go('test_nn_embed.Speed.test_times', 'test_nn_entry.Speed.test_times', 'test_nn_ngrams.Speed.test_times', 'test_nn_chunk.Speed.test_ways')
 
     def test_images(self):
-        self.go('test_nn_patches.Speed')
+        self.go('test_nn_patches.Ledger')
 
 
 if __name__ == '__main__':

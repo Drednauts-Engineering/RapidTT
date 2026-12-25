@@ -209,6 +209,8 @@ class Again(Layer):
         for i, rows in enumerate(tables):
             rows.send([Run(0, i*most, [0]*most, [0]*(i+1)*most)])
         layer.feed(tables[0], given(tables[0], (rng.standard_normal((most, hidden), 'f').view('<u4') >> 16).astype('<u2')))
+        layer.chunk(s, tables[0])                           # compiles the programs, and the slot keeps the rows before the second table
+        c.tt.synchronize_device(c.mesh)
         run = Recording(c, lambda: [layer.chunk(s, rows) for _ in range(together//2) for rows in tables])
         begin, n = time.monotonic(), 0
         while time.monotonic() < begin+seconds:
