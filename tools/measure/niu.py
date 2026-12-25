@@ -103,7 +103,7 @@ def report(chip, samples=1):
                     if busy and samples == 1:
                         pending.append([NUMBER[at], noc, buf, *(f'{x:x}' for x in words[:9])])
     rows = [[BANK[xy], *xy, noc, *(counts[k] for k in ('read', 'ack', 'posted', 'atomic', 'busy'))] for (xy, noc), counts in sorted(seen.items())]
-    text = [f'### {chip.file} via NoC 1: {len(PLACES)} cores, scans: {samples}. Commands addressed to memory tiles, including DRISC L1 and old commands, '
+    text = [f'### {chip.file} via NoC {int(isinstance(chip, Probe))}: {len(PLACES)} cores, scans: {samples}. Commands addressed to memory tiles, including DRISC L1 and old commands, '
             'not transfer counts. The two NoCs are sampled at different times.',
             table(['bank', 'x', 'y', 'NoC', 'read', 'write ack', 'posted', 'atomic', 'busy'], rows)]
     if pending:

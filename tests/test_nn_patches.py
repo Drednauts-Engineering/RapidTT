@@ -457,7 +457,7 @@ class Speed(Layer):
             for rows in 43, 46, 54:
                 for self.groups in 2, 3:
                     print(name, end=' ')
-                    self.layer(s, rows)
+                    super().layer(s, rows)
 
     def test_qwen4(self):
         self.layer('qwen4-35b-a3b', 128, 288, 64, 32)

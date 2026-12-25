@@ -23,7 +23,7 @@ class Next(unittest.TestCase):
             tokens = np.arange(100, 100+most, dtype='<u4')
             for by, other in (-1, None), (2, tokens):
                 room = None if other is None else self.cards.put(other.reshape(1, 1, most, 1), tt.uint32, layout=tt.ROW_MAJOR_LAYOUT)
-                got = self.cards.read(follow(rows, by, room).table)[0]
+                got = self.cards.read(follow(rows, by, room).table)[0][:, :len(rows.words)]     # behind them the number of the letter (mail.py)
                 want = rows.words.copy()
                 position = want[rows.at['position']:][:most]
                 position[:] = [NONE if p == NONE or int(p)+by < 0 else int(p)+by for p in position]

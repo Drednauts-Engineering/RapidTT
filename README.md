@@ -40,7 +40,7 @@ and 128 GB of RAM. Of the two cards of a host one is on PCIe Gen5 x16, and the o
 - **Reading a long text**: some 16,000 tokens, of code and of Japanese. The slower one of the two. A text of some 260,000 tokens takes this long until the first token of the answer:
   <!-- longest en -->73.9 s with Muse Glimmer 1.5 (1), 20.8 s with Qwen4-35B-A3B (1), 31.2 s with Mistral 5 Nano (2 in one host)<!-- / -->.
 - **First token about a picture**: from the question with one picture to the first token. 640×480 / 1,600×1,200.
-- **Start**: from the first moment of the server until it can be used. When the programs for the cards (kernels) are compiled for the first time it takes that much longer (once the cards are there: some 2 minutes with Qwen4 on one card, some 1 minute with Glimmer on two, up to 3 minutes with DeepSeek V4.1).
+- **Start**: from the first moment of the server until it can be used. When the programs for the cards (kernels) are compiled for the first time it takes that much longer (once the cards are there: some 2 minutes with Qwen4 on one card and 2.5 on four, some 1 minute with Glimmer on two, 3.5 minutes with DeepSeek V4.1 on four).
 
 ## Which level to choose
 
@@ -96,7 +96,7 @@ bin/rapidtt levels qwen4-35b-a3b
 
 ## The first one: Qwen4-35B-A3B
 
-No official weights, no conversion and no account of Hugging Face. One card is enough, and if there are more, all of them are used. You wait for the runtime to be fetched, for a download of 45 GB (some 8 minutes at 99 MB/s), and for the first start (some 3 minutes).
+No official weights, no conversion and no account of Hugging Face. One card is enough, and if there are more, all of them are used. You wait for the runtime to be fetched, for a download of 45 GB (some 8 minutes at 99 MB/s), and for the first start (3 minutes on one card, 4 on four).
 
 1. **The source.** Get this repository.
 
@@ -116,7 +116,7 @@ No official weights, no conversion and no account of Hugging Face. One card is e
    bin/rapidtt get qwen4-35b-a3b
    ```
 
-4. **Start it.** It can be used when it says `ready: http://127.0.0.1:8001/v1 model …`. The first time takes some 3 minutes (about 45 seconds to load the weights, about 2 minutes to compile the programs of the cards); later starts are shorter. Ctrl-C stops it.
+4. **Start it.** It can be used when it says `ready: http://127.0.0.1:8001/v1 model …`. The first time takes 3 to 4 minutes (about a minute to load the weights, 2 to 2.5 minutes to compile the programs of the cards); later starts are shorter. Ctrl-C stops it.
 
    ```sh
    bin/rapidtt serve qwen4-35b-a3b

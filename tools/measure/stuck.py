@@ -285,13 +285,14 @@ def main():
     roots = [root for name in ('TT_METAL_CACHE', 'TT_METAL_CACHE_DIR') if (root := os.environ.get(name)) and os.path.isdir(root)]
     roots = [found for root in dict.fromkeys(roots) for found in (root, f'{root}/tt-metal-cache') if glob.glob(f'{found}/*/kernels')]
     for number in visible():
-        try:
-            chip = niu.Probe(number, home)
-            print(niu.report(chip), file=sys.stderr, flush=True)
-            text = look(chip, home, roots)
-        except Exception as exc:                            # noqa: BLE001 - the other card can still be looked at
-            text = f'### /dev/tenstorrent/{number}: nobody can say where it stands: {type(exc).__name__}: {exc}'
-        print('\n'+text+'\n', file=sys.stderr, flush=True)
+        for way in niu.Probe, Chip:                         # by NoC 1, and if a card does not answer there any more, by NoC 0
+            try:
+                chip = way(number, home)
+                print(niu.report(chip), file=sys.stderr, flush=True)
+                print('\n'+look(chip, home, roots)+'\n', file=sys.stderr, flush=True)
+                break
+            except Exception as exc:                        # noqa: BLE001 - the other card can still be looked at
+                print(f'\n### /dev/tenstorrent/{number}: nobody can say where it stands: {type(exc).__name__}: {exc}\n', file=sys.stderr, flush=True)
 
 
 if __name__ == '__main__':

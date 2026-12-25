@@ -1,8 +1,10 @@
 """What n-gram rows add to the residual streams (nn/ngrams.py) against NumPy: tools/sim 1 -m unittest tests.test_nn_ngrams
 
 How long a chunk takes: python3 -B -m tools.measure --cards 1 --test tests.test_nn_ngrams.Speed"""
+import os
 from pathlib import Path
 import tempfile
+import time
 import unittest
 
 import numpy as np
@@ -190,6 +192,37 @@ class Speed(Layer):
             tiles = 5*hidden*width//1024
             measure.program(c, f'n-grams: a chunk of {each} rows on a card', lambda: layer.chunk(s, rows), times=32, warm=3,
                             reads=2*each*(9*hidden+width)+1088*tiles, writes=2*each*4*hidden, macs=each*5*hidden*width, fidelity='HiFi3')
+
+
+@unittest.skipIf('RAPIDTT_SIMULATED' in os.environ, 'a simulated card does not stop there')
+class Again(Layer):
+    """Chunks that go on behind another one, again and again on one card. With a reply for each of the 432 short writes of the first line of cores the NoC of a card stopped for good
+    here, on four cards of four, after 5 s to 2 minutes (docs/engine.md, 5). Chunks that begin a text did not do that in 13 minutes."""
+    def go_on(self, each, seconds=100., together=8):
+        from rapidtt.nn.cards import Recording
+        from rapidtt.nn.rows import Rows, Run
+        self.cards = c = cards(trace_bytes=64 << 20)
+        self.addCleanup(c.close)
+        most, rng, hidden = each*c.n, np.random.default_rng(0), 2048
+        layer, _ = self.layer(hidden, hidden, [most], 1)
+        tables, s = [Rows(c, most) for _ in range(2)], c.put(rng.standard_normal((1, 4, each, hidden), 'f'), c.tt.bfloat16)
+        for i, rows in enumerate(tables):
+            rows.send([Run(0, i*most, [0]*most, [0]*(i+1)*most)])
+        layer.feed(tables[0], given(tables[0], (rng.standard_normal((most, hidden), 'f').view('<u4') >> 16).astype('<u2')))
+        run = Recording(c, lambda: [layer.chunk(s, rows) for _ in range(together//2) for rows in tables])
+        begin, n = time.monotonic(), 0
+        while time.monotonic() < begin+seconds:
+            for _ in range(16):
+                run.run()
+            c.tt.synchronize_device(c.mesh)             # it says so if a card does not answer any more
+            n += 16*together
+        print(f'{n} chunks of {each} rows on a card, {1e6*(time.monotonic()-begin)/n:.0f} us each', flush=True)
+
+    def test_large(self):
+        self.go_on(2048)
+
+    def test_small(self):
+        self.go_on(128)
 
 
 if __name__ == '__main__':

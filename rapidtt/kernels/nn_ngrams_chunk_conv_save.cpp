@@ -1,4 +1,4 @@
-#include "nn_io.hpp"
+#include "nn_fence.hpp"
 #include "nn_ngrams_chunk.hpp"
 
 // On NoC 1, all that a core writes: the streams, and from the first line what the next step needs of the last rows, as nn_ngrams_io.cpp has it.
@@ -7,6 +7,8 @@ using namespace ngrams_chunk;
 namespace {
 // Where 16 columns of a row are in a tile in BF16
 inline uint32_t within(uint32_t row, uint32_t half) { return 512*(row/16*2+half)+32*(row%16); }
+// Whatever a core writes, its place c is in bank (first+c) % banks: in every row, stream and buffer. So the last stream of its last row is behind all others.
+static_assert(parts%nn::banks == 0);
 }  // namespace
 
 void kernel_main() {
@@ -43,9 +45,13 @@ void kernel_main() {
     }
     for (uint32_t r = start; r < end; ++r) {
         cb_wait_front(cb_out, tiles_of_row);
-        for (uint32_t i = 0; i < tiles_of_row; ++i)
-            noc_async_write(get_read_ptr(cb_out)+2048*i, nn::page(h, 2048, (i%streams*tall+r)*parts+first+i/streams), 2048);
-        noc_async_write_barrier();
+        for (uint32_t i = 0; i < tiles_of_row; ++i) {
+            const uint32_t from = get_read_ptr(cb_out)+2048*i;
+            const uint64_t to = nn::page(h, 2048, (i%streams*tall+r)*parts+first+i/streams);
+            if (r+1 == end && i%streams+1 == streams) nn::fence(from, to, 2048);
+            else nn::post(from, to, 2048);
+        }
+        nn::gone();
         cb_pop_front(cb_out, tiles_of_row);
     }
     noc_async_write_barrier();

@@ -24,9 +24,10 @@ import sys
 import numpy as np
 import torch
 
-from rapidtt.nn.weights import Weights, Writer, pack
+from rapidtt.nn.weights import Weights, pack
 from rapidtt.spec.precision import Formats
 from tools.convert import mistral5 as convert, tiles
+from tools.convert.release import Set
 
 from . import mistral5
 from .mistral5 import Release, Sequence, toy_params, write_toy
@@ -149,7 +150,7 @@ def make(name, out):
     large = Formats(name, formats, None)
     mixers = {f'layers.{i}.mixer.q': large.of(f'layers.{3*(kind[0] == "*")}.mixer.q') for i, kind in enumerate(re.findall('[M*][E-]?', PATTERN))}
     formats = {**mixers, **formats, '*.mlp.up': EXPERTS[toy], '*.mlp.down': EXPERTS[toy]}
-    made = Writer(out/'set', dict(model=f'{name} toy'))
+    made = Set(out/'set', dict(model=f'{name} toy'))
     converter = Converter(convert.Release(out/'release'), made, Formats('toy', formats, None))
     converter.run(range(len(converter.blocks)))
     made.close()

@@ -5,6 +5,7 @@ from collections import Counter
 from math import inf
 import os
 from pathlib import Path
+import shutil
 import signal
 import subprocess
 import tempfile
@@ -58,6 +59,7 @@ class Places(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'outside L1'):
             setup()
 
+    @unittest.skipUnless(shutil.which('g++'), 'no g++ to compile the sender for the host')
     def test_letters(self):
         """The senders of all banks bring every page that a letter asks for to the place where a core looks for it, once: the first units of experts (nn_experts.hpp: Units), and
         the columns of two matrices (nn_column.hpp), and the first blocks of a product (nn_dense.hpp)."""
@@ -463,11 +465,11 @@ class Pushed(unittest.TestCase):
         direct = [m.step(x) for m in matrices]
         signal = push.signal
 
-        def split(cards, rings, requests, pieces=None):
+        def split(cards, rings, requests, pieces=None, facts=()):
             self.assertEqual([r.cores for r in rings], [16, 8])
             requests[:] = [(r, r.pushed) for r in rings]
             order = [(0, 3), (1, 3), (0, 5), (1, 2), (0, 2), (1, 1), (0, 6), (1, 3), (0, 8+rings[0].more), (1, 3+rings[1].more)]
-            return signal(cards, rings, requests, order)
+            return signal(cards, rings, requests, order, facts)
 
         with patch.object(push, 'signal', split):
             ring = Ahead(self.cards, [(m, inf) for m in matrices], room={16: 15*8704, 8: 8*8704}, rings=2)

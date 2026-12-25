@@ -135,7 +135,8 @@ Kept = namedtuple('Kept', 'first rows past tokens before after')
 
 
 class Delta:
-    def __init__(self, cards, weights, name, shape, state, loose=False):
+    def __init__(self, cards, weights, name, shape, state, loose=False, last=False, brought=False, early_out=False):
+        """All but state: as delta.Delta, and none of them makes a difference here."""
         s = shape
         self.cards, self.shape, self.slots = cards, s, {}
         self.wide = [cards.load(weights, f'{name}.{m}', 'outputs') for m in 'qkvz']
@@ -211,7 +212,8 @@ class Delta:
 
 # ---- attention to what an index chooses (nn/lookup.py) ---------------------------------------------------------------------------
 class Lookup:
-    def __init__(self, cards, weights, name, shape, state, loose=False):
+    def __init__(self, cards, weights, name, shape, state, loose=False, chunks='bf16', apart=False):
+        """loose, chunks, apart: as lookup.Lookup, and none of them makes a difference here."""
         s = self.shape = shape
         self.cards, self.slots = cards, {}      # of a slot K, V and the projections for the keys of the index, a row for every position
         self.q, self.out = cards.load(weights, name+'.q', 'outputs'), cards.load(weights, name+'.out', 'inputs')
@@ -478,7 +480,7 @@ class Experts:
 
 class Early:
     """nn/early.py, one after the other: so a test can look at what goes from one part to the next."""
-    def __init__(self, cards, weights, name, router):
+    def __init__(self, cards, weights, name, router, streams=None):
         self.router, self.into = router, Matrix(cards, weights, Block(name+'.into', None))
 
     def expect(self, rows, others=0, behind=None):

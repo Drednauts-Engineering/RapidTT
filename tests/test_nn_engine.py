@@ -20,6 +20,7 @@ from rapidtt.v41.toy_hash import easy_next
 from tests import srv_batch_ranks
 from tests.nn_fake import Fake, Wires
 from tests.nn_toy import EOS, Poor, Toy, after, following, keys
+from tests.on_cards import count
 
 
 def expected(tokens, position):
@@ -547,6 +548,7 @@ class OnCards(unittest.TestCase):
         self.on(1)
 
     @unittest.skipIf(os.environ.get('RAPIDTT_SIMULATED') == '4', 'the fabric takes all cards of a simulator')
+    @unittest.skipIf(count() == 1, 'two cards')
     def test_two(self):
         self.on(2)
 

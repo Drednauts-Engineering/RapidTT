@@ -78,8 +78,8 @@ What the server does:
 * It does not start while another process has the cards open.
 * One line on the standard output says that it is ready, one or two minutes after the start, with Mistral 5 Flash about three, for its experts take 110 GB of
   the RAM of each host. If all kernels must be compiled it takes longer (they stay on the hosts for the next start): measured some 2 minutes with Qwen4 on one
-  card, where the first start took 3 minutes in all, some 1 minute with Muse Glimmer on two cards, and up to 3 minutes with DeepSeek V4.1. `/health` is 503
-  until then.
+  card, where the first start took 3 minutes in all, and 2.5 on four (4 minutes in all), some 1 minute with Muse Glimmer on two cards, and on four cards 1.5
+  minutes with Mistral 5 Flash and 3.5 with DeepSeek V4.1 (both 5 minutes in all). `/health` is 503 until then.
 
   ```
   ready: http://127.0.0.1:8001/v1 model DeepSeek-V4.1-Flash-1214 context 1048576

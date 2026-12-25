@@ -59,7 +59,7 @@ class Parts(unittest.TestCase):
         toy, mesh, graph = Toy(name), self.mesh, plain.graph(self)
         a, m, ends = toy.answers, toy.model, toy.answers['ends'].tolist()
         for i, layer in enumerate(m.layers):
-            part = graph.mixer(mesh, toy.weights, f'layers.{i}.mixer', layer.mixer, m.hidden, m.norm_eps, None)
+            part = graph.mixer(mesh, toy.weights, f'layers.{i}.mixer', layer.mixer, m.hidden, m.norm_eps, None, graph.Mistral5.between, False)
             sparse = isinstance(part, plain.Lookup)
 
             def step(x, rows, at):
@@ -71,7 +71,7 @@ class Parts(unittest.TestCase):
             with self.subTest(name, block=i, part=type(part).__name__):
                 self.follow(step, ends, a[f'{i}.mixer'], a[f'{i}.x'], limit=.05 if sparse else .006)
         # The experts of the last block, and what goes into them
-        chosen = graph.Chosen(mesh, toy.weights, f'layers.{i}.mlp', layer.ffn, m.hidden, m.norm_eps)
+        chosen = graph.Chosen(mesh, toy.weights, f'layers.{i}.mlp', layer.ffn, m.hidden, m.norm_eps, graph.Mistral5.between)
         chosen.load()
         for most, runs, at in toy.steps():
             self.rows[most].send(runs)

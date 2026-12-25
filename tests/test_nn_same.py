@@ -13,7 +13,6 @@ import numpy as np
 from rapidtt.nn.rows import NONE, Rows, Run, everywhere
 from tests import test_nn_delta, test_nn_gated, test_nn_lookup, test_nn_moe
 from tests.on_cards import cards, soil
-from tests.test_nn_matrix import get, on_host
 
 LATER = {'glimmer attention': 'the positions are divided among as many cores as the number of sequences leaves for each',
          'rows of the linear attention': 'those of a step are solved for each other before the state is there. How many drafts somebody has in a step '
@@ -210,15 +209,23 @@ class Lines:
 
     def look(self, name, line):
         key, self.at = (name, self.at), self.at+1
-        parts = [a.copy() for a in get(self.cards, line)]
+        c, tt = self.cards, self.cards.tt
+
+        def now():                                              # a line is in BF16 or in BFP8: both fit FP32. The host converts them
+            host = tt.to_dtype(line.cpu(), tt.float32).to(tt.ROW_MAJOR_LAYOUT).host_buffer()
+            return [np.asarray(host.get_shard(tt.MeshCoordinate(*divmod(i, c.shape[1]))).__array__()).view('<f4').reshape(line.shape[-2], line.shape[-1]).copy()
+                    for i in range(c.first, c.first+c.per_host)]
+        parts = now()
         mine = np.stack([a[self.rows] for a in parts], 1)
         if key not in self.first:
             self.first[key] = mine
         self.seen.setdefault(name, {}).setdefault(self.case, []).append(mine.reshape(len(mine), -1))
         for i, a in enumerate(parts):
             a[self.rows] = self.first[key][:, i]
-        c = self.cards
-        c.tt.copy_host_to_device_tensor(on_host(c, [parts[(i-c.first) % c.per_host] for i in range(c.n)]), line)
+        tile = tt.Tile((parts[0].shape[0], 32))
+        given = [tt.Tensor(np.ascontiguousarray(a)[None, None], line.dtype, layout=tt.TILE_LAYOUT, tile=tile) for a in parts]
+        c.tt.copy_host_to_device_tensor(tt.from_host_shards([given[(i-c.first) % c.per_host] for i in range(c.n)], tt.MeshShape(*c.shape)), line)
+        np.testing.assert_array_equal(now(), parts, f'{name}: what the next part gets')
 
 
 @unittest.skipUnless(CARDS, 'cards')

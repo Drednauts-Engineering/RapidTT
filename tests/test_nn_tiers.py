@@ -51,6 +51,15 @@ class InGDDR:
         pass
 
 
+def at_address(memory, address, size):
+    """So many bytes of the RAM, at the address that a card has for them: of DMASegments or InGDDR. All of them are in one segment."""
+    for i, (low, high, _, length) in enumerate(memory.table[:, :4].tolist()):
+        offset = address-(high << 32 | low)
+        if 0 <= offset <= length-size:
+            return memory.room(i, offset, size)
+    raise AssertionError(f'no segment has {size} bytes at {address:#x}')
+
+
 class Often:
     """weights.Often with random marks, as many as it takes for this format of `up`. units: [layers, experts], if some experts have fewer"""
     def __init__(self, rng, shape, shares, up, units=None):
@@ -362,8 +371,7 @@ class Carry(Cards):
                     base, banks = next((base, b[card]) for base, b in memory if base <= address < base+b[card].shape[1])
                     np.testing.assert_array_equal(banks[:, address-base:][:, :first if reads else whole], want[:, :first if reads else whole])
                     if reads:
-                        self.assertEqual(high, homes.memory[card].pages.buffer_address())
-                        np.testing.assert_array_equal(np.concatenate(homes.memory[card].data)[low:][:8*whole], want.reshape(-1))
+                        np.testing.assert_array_equal(at_address(homes.memory[card], int(high) << 32 | int(low), 8*whole), want.reshape(-1))
                     else:
                         self.assertEqual((low, high), (0, 0))
                     rest, seated = rest+reads, seated+(not reads)
