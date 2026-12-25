@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Run Python with TT-NN on simulated cards, without a host: tools/sim 2 -m unittest tests.test_nn_cards
+#
+# The first argument is the number of cards: 1, 2 or 4. All of them belong to this process, so four cards are Cards(per_host=4). The
+# simulator (github.com/tenstorrent/ttsim, Apache-2.0) runs the firmware, the kernels and the Ethernet links of Blackhole and refuses
+# what the hardware does not define. It says nothing about time, and little about races between cores. It has no SFPLOADMACRO, so the
+# functions of TT-Metal that use it (some conversions and sums of integers) run in their longer form here.
+#
+# With 0 there is one card that computes nothing, with 0x2 and 0x4 there are two and four: the programs are laid out and their kernels compiled,
+# and every number that comes back is wrong. They cannot record a trace. That takes seconds and waits for nobody:
+#     tools/sim 0 -m unittest tests.test_nn_cards
+#
+# The first run fetches the simulator and makes a runtime like that of the hosts (tools/build-runtime), 1.2 GB, in $RAPIDTT_SIM or
+# ~/.cache/rapidtt-sim. Kernels are compiled once and kept there.
+set -euo pipefail
+version=v1.19.0
+case ${1:-} in
+    0|0x2|0x4) file= sum=;;
+    1) file=libttsim_bh.so sum=8213c41249872cfc7f582b4cf6fa4a85df4958d337fb6f4e9dfdd34e7501a215;;
+    2) file=libttsim_bh_x2.so sum=03020bbc4a6e4f8607e36bf84cf05241bca3d91dda75572d540e2604134dff6f;;
+    4) file=libttsim_bh_x4.so sum=59d022949422205f8aeb4d8cb68904c8f27ac3f0fd4502d58065fc70c9347b0d;;
+    *) echo 'usage: tools/sim 0|0x2|0x4|1|2|4 ARGUMENTS OF PYTHON' >&2; exit 2;;
+esac
+cards=${1%%x*} count=${1#0x}; shift
+root=$(realpath "$(dirname "$0")/..")
+home=${RAPIDTT_SIM:-$HOME/.cache/rapidtt-sim}
+mkdir -p "$home/$cards"
+exec 9>"$home/lock"
+flock 9
+[ -e "$home/runtime/env.sh" ] || "$root/tools/build-runtime" "$home/runtime" 9>&- >&2
+if [ "$cards" != 0 ] && [ ! -e "$home/$cards/libttsim.so" ]; then
+    curl -q -fsSL --retry 3 -o "$home/$cards/new" "https://github.com/tenstorrent/ttsim/releases/download/$version/$file"
+    echo "$sum  $home/$cards/new" | sha256sum -c - >&2
+    cp "$home/runtime/packages/ttnn/tt_metal/soc_descriptors/blackhole_140_arch.yaml" "$home/$cards/soc_descriptor.yaml"
+    mv "$home/$cards/new" "$home/$cards/libttsim.so"
+fi
+flock -u 9
+exec 9>&-
+where=$PWD library=${RAPIDTT_LIB:-}
+cd "$home/runtime"
+source ./env.sh
+cd "$where"
+mkdir -p "$home"/{home,logs}
+export HOME="$home/home" TT_METAL_CACHE_DIR="$home/cache" TT_METAL_LOGS_PATH="$home/logs" TT_METAL_OPERATION_TIMEOUT_SECONDS=900
+export PYTHONPATH="$root:$home/runtime/packages" RAPIDTT_TTNN=1 RAPIDTT_SIMULATED=$((count ? count : 1)) TT_METAL_DISABLE_SFPLOADMACRO=1
+export RAPIDTT_LIB=$library
+ulimit -c 0
+if [ "$cards" = 0 ]; then
+    export TT_METAL_MOCK_CLUSTER_DESC_PATH="$root/tests/fixtures/cards-$RAPIDTT_SIMULATED.yaml"
+    PWD="$home/runtime" rapid_python -B "$@" || { echo 'tools/sim 0: nothing was computed. Only errors of the compiler and of the layout count' >&2; exit 1; }
+    exit
+fi
+export TT_METAL_SIMULATOR="$home/$cards/libttsim.so"
+renice -n 10 "$BASHPID" > /dev/null 2>&1 || :        # it takes every core that it can get. Who calls it with less priority yet may not set this one
+# Where the repository has build/locks/sim.queue, the simulators of all of its working trees wait in one line, and as many run at a
+# time as there are files build/locks/sim.1, sim.2, ...
+locks=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2> /dev/null || true)/../build/locks
+if [ -e "$locks/sim.queue" ]; then
+    exec 7< "$locks/sim.queue"
+    flock -n 7 || { echo 'tools/sim: others are waiting, too' >&2; flock 7; }
+    told=
+    while :; do
+        for slot in "$locks"/sim.[0-9]*; do
+            exec 8< "$slot"                             # the simulator keeps it open, and the lock with it
+            if flock -n 8; then break 2; fi
+        done
+        [ -n "$told" ] || { echo 'tools/sim: waiting for one of the running simulators to end' >&2; told=1; }
+        sleep 0.2
+    done
+    exec 7<&-
+fi
+PWD="$home/runtime" rapid_python -B "$@"            # the function looks for Python there

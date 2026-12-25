@@ -1,0 +1,8 @@
+# What the tools, the frontend of the server and the tests need beside Python 3.12, a C++ compiler and CMake. tools/py installs it:
+#     pip install --no-deps -r requirements.txt
+# --no-deps: tokenizers can download from Hugging Face with a dozen more packages, and nobody here asks it to. The hashes are those of the wheels for x86-64.
+# NumPy and tokenizers are those of the hosts (tools/build-runtime), so that a test computes what a host does: NumPy 2 takes other types in places. tokenizers 1.0
+# lacks functions that are used.
+numpy==1.26.4 --hash=sha256:675d61ffbfa78604709862923189bad94014bef562cc35cf61d3a07bba02a7ed
+tokenizers==0.23.3 --hash=sha256:376851d22bcf9d650a5c3090bb83e6cf9e895fbf0595369fa4cd43c1f69b5f87
+pillow==13.0.0 --hash=sha256:42d63be3af4f9b951b199b0a9d23365d37ab14687e6d77b74940432c8515c4ca

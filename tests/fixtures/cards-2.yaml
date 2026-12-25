@@ -1,0 +1,56 @@
+arch:
+  0: blackhole
+  1: blackhole
+chips:
+  {}
+chip_unique_ids:
+  0: 149533581377568
+  1: 149533581377569
+ethernet_connections:
+  -
+    - chip: 0
+      chan: 2
+    - chip: 1
+      chan: 9
+  -
+    - chip: 0
+      chan: 3
+    - chip: 1
+      chan: 8
+ethernet_connections_to_remote_devices:
+  []
+chips_with_mmio:
+  - 0: 8256
+  - 1: 8257
+io_device_type: PCIe
+harvesting:
+  0:
+    noc_translation: true
+    harvest_mask: 8320
+    dram_harvesting_mask: 0
+    eth_harvesting_mask: 12288
+    pcie_harvesting_mask: 2
+    l2cpu_harvesting_mask: 15
+  1:
+    noc_translation: true
+    harvest_mask: 272
+    dram_harvesting_mask: 0
+    eth_harvesting_mask: 12288
+    pcie_harvesting_mask: 1
+    l2cpu_harvesting_mask: 15
+chip_to_bus_id:
+  0: "0x00"
+  1: "0x00"
+boards:
+  -
+    - board_id: 4672924418049
+    - board_type: p300
+    - chips:
+        - 1
+        - 0
+asic_locations:
+  0: 0
+  1: 1
+chip_pci_bdfs:
+  0: 0000:00:00.0
+  1: 0000:00:01.0

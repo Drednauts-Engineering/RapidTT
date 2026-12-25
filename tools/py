@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Python for the tools of this tree, without the runtime of the cards:
+#     tools/py tools/fast_cpu_test.py -j 6
+#     tools/py -m unittest tests.test_v41_expert_homes
+# It is the same on every Linux: 3.12 with requirements.txt. The first call puts it into build/python/, and says what the system lacks (docs/build.md). On NixOS
+# nix-shell brings the compiler and CMake.
+set -euo pipefail
+root=$(dirname "$(dirname "$(realpath "$0")")")
+home=$root/build/python/$(cat "$root/requirements.txt" "$root/tools/build-runtime" | sha256sum | cut -c 1-16)
+if [ ! -x "$home/py/bin/python3" ]; then
+    rm -rf -- "$home"
+    "$root/tools/build-runtime" --tools "$home"
+fi
+export PATH="$home/py/bin:$PATH"
+if [ -e /etc/NIXOS ] && ! { command -v cmake && command -v c++; } >/dev/null; then
+    exec nix-shell -p cmake --run "$(printf '%q ' python3 -B "$@")"
+fi
+exec python3 -B "$@"

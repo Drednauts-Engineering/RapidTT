@@ -1,0 +1,5 @@
+{
+  "model": "deepseek-v4.1-flash-1214",
+  "precision": "standard",
+  "machine": "example-2x2"
+}

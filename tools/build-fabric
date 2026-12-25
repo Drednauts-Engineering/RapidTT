@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Build against exactly the DistributedContext ABI shipped with the TT-NN wheel.
+set -euo pipefail
+runtime=$(realpath "${1:?provide the directory containing packages/ttnn}")
+cd "$(dirname "$0")/.."
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+mkdir "$work/tt_stl"
+get_header() {
+    curl -q -fsSL --retry 3 --proto '=https' \
+        -o "$work/$2" "https://raw.githubusercontent.com/tenstorrent/tt-metal/v0.84.0/$1"
+    echo "$3  $work/$2" | sha256sum --quiet -c -
+}
+get_header tt_metal/api/tt-metalium/mesh/multihost/distributed_context.hpp distributed_context.hpp \
+    c9b80b576e155e0431f874267ed10fa84ed5eb17077ffe9dfbe1f68704e00338
+get_header tt_stl/tt_stl/span.hpp tt_stl/span.hpp \
+    0740f80983c1adea3bb7f77eb479227b2f4bac2fc15c49a29a13ede0539f1585
+get_header tt_stl/tt_stl/strong_type.hpp tt_stl/strong_type.hpp \
+    548ea675ff6970ecc90bcc4456659690c3e7b682ecaef7de2ec15cf3065b7279
+g++ -std=c++20 -O2 -fPIC -shared -Wall -Wextra -I"$work" native/fabric.cpp -o "$work/librapidfabric.so" \
+    -L"$runtime/packages/ttnn/build/lib" -ltt_metal -Wl,-rpath,'$ORIGIN/../packages/ttnn/build/lib' \
+    -Wl,--no-undefined
+install -m755 "$work/librapidfabric.so" "$runtime/lib/librapidfabric.new"
+mv "$runtime/lib/librapidfabric.new" "$runtime/lib/librapidfabric.so"

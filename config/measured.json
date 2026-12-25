@@ -1,0 +1,89 @@
+{
+  "deepseek-v4.1-flash-1214": {
+    "2x2": {
+      "speed": {
+        "compact": {"block_ms": 21.5, "generate": 156.3, "read": 2842},
+        "standard": {"block_ms": 22.35, "generate": 156.4, "read": 2664},
+        "high": {"block_ms": 24.11, "generate": 144.8, "read": 2350}
+      }
+    },
+    "1x2": {
+      "speed": {
+        "compact": {"block_ms": 30.5, "generate": 107.7},
+        "standard": {"block_ms": 34.0, "generate": 98.3, "read": 1824}
+      }
+    },
+    "2x1": {
+      "speed": {
+        "compact": {"block_ms": 31.6, "generate": 104.3}
+      }
+    },
+    "1x1": {
+      "speed": {
+        "compact": {"block_ms": 54.0, "generate": 60.0, "read": 1475}
+      }
+    }
+  },
+  "muse-glimmer-1.5": {
+    "1x1": {
+      "speed": {
+        "standard": {"generate": 83, "read": 5844}
+      }
+    },
+    "1x2": {
+      "speed": {
+        "standard": {"generate": 188, "read": 11696},
+        "high": {"generate": 89, "read": 6026}
+      }
+    },
+    "2x2": {
+      "speed": {
+        "standard": {"generate": 411, "read": 20236},
+        "high": {"generate": 198, "read": 12407}
+      }
+    }
+  },
+  "qwen4-35b-a3b": {
+    "1x1": {
+      "speed": {
+        "standard": {"generate": 205, "read": 17023}
+      }
+    },
+    "1x2": {
+      "speed": {
+        "standard": {"generate": 321, "read": 25365},
+        "high": {"generate": 257, "read": 22415}
+      }
+    },
+    "2x2": {
+      "speed": {
+        "standard": {"generate": 387, "read": 40833},
+        "high": {"generate": 352, "read": 35895}
+      }
+    }
+  },
+  "mistral-5-nano": {
+    "1x1": {
+      "speed": {
+        "standard": {"generate": 117, "read": 7642}
+      }
+    },
+    "1x2": {
+      "speed": {
+        "standard": {"generate": 184, "read": 12492}
+      }
+    },
+    "2x2": {
+      "speed": {
+        "standard": {"generate": 322, "read": 21055}
+      }
+    }
+  },
+  "mistral-5-flash": {
+    "2x2": {
+      "speed": {
+        "standard": {"generate": 76, "read": 4246}
+      }
+    }
+  }
+}

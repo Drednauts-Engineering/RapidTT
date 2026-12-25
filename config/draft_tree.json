@@ -1,0 +1,5 @@
+{
+ "enabled": true,
+ "policy": "draft_tree_policy.json",
+ "policy_sha256": "08c9813ffaf9f035ba6cf16fc67853fbe020808c16e73f267f716ed267994052"
+}

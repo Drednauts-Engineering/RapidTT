@@ -1,0 +1,18 @@
+{
+  "hosts": ["you@host1.example", "you@host2.example"],
+  "cards": 2,
+  "pcie": [[5, 16], [4, 4]],
+  "gddr_gib": 32,
+  "ram_gib": 122,
+  "runtime": "/opt/rapidtt/runtime",
+  "weights": "/opt/rapidtt/weights",
+  "releases": {
+    "deepseek-v4.1-flash-1214": "/opt/rapidtt/releases/deepseek-v4.1-flash-1214",
+    "muse-glimmer-1.5": "/opt/rapidtt/releases/muse-glimmer-1.5",
+    "muse-glimmer-1.5-dflash2": "/opt/rapidtt/releases/muse-glimmer-1.5-dflash2",
+    "qwen4-35b-a3b": "/opt/rapidtt/releases/qwen4-35b-a3b",
+    "mistral-5-nano": "/opt/rapidtt/releases/mistral-5-nano",
+    "mistral-5-flash": "/opt/rapidtt/releases/mistral-5-flash"
+  },
+  "measured": "../measured.json"
+}

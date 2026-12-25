@@ -1,0 +1,19 @@
+{
+  "value": {
+    "*norm": "fp32",
+    "*.decay": "fp32",
+    "embed": "bf16",
+    "*.router": "bf16",
+    "*.a": "bf16",
+    "*.b": "bf16",
+    "*.i[qk]": "bf16",
+    "*.inject": "bf16",
+    "*.taps": "bf16",
+    "draft.head": "bfp4",
+    "head.first": "bfp4",
+    "head.rest": "bfp2",
+    "*": "bfp8"
+  },
+  "quality": {"kl": 0.0221, "top1": 0.945},
+  "gb": {"cards": 39.1}
+}

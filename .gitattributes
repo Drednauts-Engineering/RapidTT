@@ -1,0 +1,2 @@
+# Every kernel that multicasts adds its own function here.
+tests/test_multicast.py merge=union

@@ -1,0 +1,53 @@
+{
+  "value": {
+    "attention.q_a": "bfp8",
+    "attention.q_b": "bfp4",
+    "attention.output_a": "bfp4",
+    "attention.output_b": "bfp4",
+    "shared.gate": "bfp4",
+    "shared.up": "bfp4",
+    "shared.down": "bfp4",
+    "ngram": "bfp8",
+    "head": "bfp8",
+    "experts": "bfp2",
+    "draft.attention": "bfp4",
+    "draft.shared": "bfp4",
+    "draft.head": "bfp4",
+    "draft.main": "bfp8",
+    "draft.seed": "bfp8",
+    "draft.experts": "bfp2"
+  },
+  "source": {
+    "attention.q_a": "dense_pages.json",
+    "attention.q_b": "dense_pages.json",
+    "attention.output_a": "dense_pages.json",
+    "attention.output_b": "dense_pages.json",
+    "shared.gate": "dense_pages.json",
+    "shared.up": "dense_pages.json",
+    "shared.down": "dense_pages.json",
+    "ngram": "dense_pages.json",
+    "head": "dense_pages.json",
+    "experts": "devconv/h32v2-1214",
+    "draft.attention": "draft_converted.json",
+    "draft.shared": "draft_converted.json",
+    "draft.head": "draft_converted.json",
+    "draft.main": "official",
+    "draft.seed": "official",
+    "draft.experts": "draft_converted.json"
+  },
+  "packing": {
+    "host": "t1792-i",
+    "card": "tb1920",
+    "files": "t1792/h32v2-1214-bfp2"
+  },
+  "placement": {
+    "policy": "tb_w4",
+    "calibration": "calibration_1214.npz"
+  },
+  "recordings": {
+    "experts": "calib1214/1797317722347505990-calib1214-db924df1d8",
+    "dense": "dense_ldlq4/1797336477119820789-ld4-gram-9f26488de4",
+    "draft": "dspark_ldlq1214/recorded"
+  },
+  "quality": {"kl": 0.586, "top1": 0.7308}
+}

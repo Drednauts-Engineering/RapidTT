@@ -1,0 +1,16 @@
+{
+  "definition": 2,
+  "value": {
+    "*.mlp.up": "bfp2_t", "*.mlp.down": "mxfp4",
+    "embed": "bf16", "*norm": "bf16", "*.taps": "bf16",
+    "*.mixer.a": "bf16", "*.mixer.b": "bf16", "*.mixer.i[qk]": "bf16", "*.mixer.share": "bf16",
+    "read": "fp32", "*.streams": "fp32", "*.decay": "fp32", "*.bias": "fp32",
+    "draft.head": "bfp4", "head.few": "bfp4",
+    "layers.[37].mixer.q": "bfp8", "layers.1[159].mixer.q": "bfp8", "layers.2[37].mixer.q": "bfp8", "layers.3[26].mixer.q": "bfp8", "layers.4[048].mixer.q": "bfp8",
+    "layers.*.mixer.[qkvz]": "bfp4",
+    "layers.*.shared.*": "bfp4", "layers.*.dense.*": "bfp4", "head": "bfp4",
+    "*": "bfp8"
+  },
+  "quality": {"kl": 0.1971, "top1": 0.867},
+  "gb": {"cards": 13.6, "experts": 182.5}
+}

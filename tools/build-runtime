@@ -1,0 +1,158 @@
+#!/usr/bin/env bash
+# Create the runtime of a host: Python, NumPy, TT-NN with its compiler, what the HTTP server needs, and librapidfabric.so, without engine and weights.
+#     tools/build-runtime ~/.local/share/rapidtt/runtime
+# The machine profile (config/machines/) names this directory. It has 1.1 GB. What is fetched, 280 MB, is checked. No root access needed.
+#
+# The C and C++ libraries are those of the system. So it can go to another host with the same system or a later version of it, not to an earlier one. On NixOS
+# nothing is where programs from elsewhere look for it, and only this script knows about that.
+#
+# With --tools it is only the Python of tools/py, with requirements.txt.
+set -euo pipefail
+umask 077
+nixos=$(test ! -e /etc/NIXOS || echo yes)
+if [ -n "$nixos" ] && [ -z "${RAPIDTT_NIX_SHELL:-}" ]; then
+    export RAPIDTT_NIX_SHELL=1
+    exec nix-shell -p python312 cmake patchelf curl xz zlib gmp libmpc mpfr zstd --run "$(printf '%q ' "$(realpath "$0")" "$@")"
+fi
+kind=runtime
+if [ "${1:-}" = --tools ]; then kind=tools; shift; fi
+dest=$(realpath -m "${1:?say which directory to create}")
+cd "$(dirname "$(realpath "$0")")/.."
+
+# ---- what the system must have ----------------------------------------------------------------------------------------------------
+say() { echo "tools/build-runtime: $*" >&2; }
+glibc=$(getconf GNU_LIBC_VERSION 2>/dev/null | cut -d' ' -f2)
+if [ "$(uname -m)" != x86_64 ] || [ "$(printf '%s\n' 2.34 "${glibc:-0}" | sort -V | head -n 1)" != 2.34 ]; then
+    say "TT-NN needs x86-64 and glibc 2.34 or later (Ubuntu 22.04, Debian 12). This is $(uname -m) with ${glibc:-no glibc}"
+    exit 1
+fi
+names=() packages=()
+libraries=$(PATH=$PATH:/usr/sbin:/sbin ldconfig -p 2>/dev/null || :)
+while read -r for name package; do                          # package: how Ubuntu and Debian call it
+    [ "$for" = "$kind" ] || [ "$for" = both ] || continue
+    case $name in
+        *.so.*) [ -n "$nixos" ] || [[ $libraries == *"$name (libc6,x86-64"* ]] ;;
+        *) command -v "$name" >/dev/null ;;
+    esac || { names+=("$name"); packages+=("$package"); }
+done <<'END'
+both curl curl
+both g++ g++
+tools cmake cmake
+tools ssh openssh-client
+runtime xz xz-utils
+runtime libstdc++.so.6 libstdc++6
+runtime libgcc_s.so.1 libgcc-s1
+runtime libatomic.so.1 libatomic1
+runtime libgomp.so.1 libgomp1
+runtime libz.so.1 zlib1g
+runtime libgmp.so.10 libgmp10
+runtime libmpc.so.3 libmpc3
+runtime libmpfr.so.6 libmpfr6
+runtime libzstd.so.1 libzstd1
+END
+if [ "${#names[@]}" != 0 ]; then
+    say "this system lacks ${names[*]}. On Ubuntu and Debian:"
+    echo "    sudo apt install -y ${packages[*]}" >&2
+    exit 1
+fi
+loader= places=                                             # of NixOS: the loader and the libraries, which programs from elsewhere do not find
+if [ -n "$nixos" ]; then
+    loader=$(realpath "$(dirname "$(g++ -print-file-name=libc.so.6)")/ld-linux-x86-64.so.2")
+    places=$(dirname "$(g++ -print-file-name=libstdc++.so.6)")$(grep -oE -- '-L[^ ]+' <<<"$NIX_LDFLAGS" | sed 's/^-L/:/' | tr -d '\n')
+fi
+
+# ---- Python -----------------------------------------------------------------------------------------------------------------------
+mkdir -p "$(dirname "$dest")"
+mkdir "$dest"
+tmp=$(mktemp -d) complete=
+trap 'rm -rf -- "$tmp"; [ -n "$complete" ] || rm -rf -- "$dest"' EXIT
+fetch() {                                                   # NAME SHA256 URL
+    curl -q -fsSL --retry 3 --proto '=https' -o "$tmp/$1" "$3"
+    echo "$2  $tmp/$1" | sha256sum --quiet -c -
+}
+if [ "$kind" = tools ] && [ -n "$nixos" ]; then
+    python3.12 -m venv "$dest/py"                           # the tools start each other, and nobody there knows the loader
+else
+    fetch python.tar.gz 10a452caac7041357805f0c19a60576df53f1ab06d1abfc9200f1f0157cb3bd1 \
+        https://github.com/astral-sh/python-build-standalone/releases/download/20260623/cpython-3.12.13%2B20260623-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz
+    tar -xf "$tmp/python.tar.gz" -C "$tmp"
+    mv "$tmp/python" "$dest/py"
+fi
+install=(-m pip install --quiet --disable-pip-version-check --no-cache-dir --no-compile --no-deps --only-binary :all: --require-hashes)
+if [ "$kind" = tools ]; then
+    "$dest/py/bin/python3" "${install[@]}" -r requirements.txt
+    [ -z "$nixos" ] || find "$dest/py/lib" -type f -name '*.so*' -exec patchelf --force-rpath --add-rpath "$places" {} +
+    "$dest/py/bin/python3" -c 'import numpy, tokenizers, PIL.Image'
+    complete=yes
+    exit
+fi
+
+# ---- how a job starts Python --------------------------------------------------------------------------------------------------------
+mkdir "$dest/lib" "$dest/packages"
+if [ -n "$nixos" ]; then
+    for name in libstdc++.so.6 libgcc_s.so.1 libatomic.so.1 libgomp.so.1 libz.so.1 libgmp.so.10 libmpc.so.3 libmpfr.so.6 libzstd.so.1; do
+        cp -L "$(for place in ${places//:/ }; do ls "$place/$name" 2>/dev/null || :; done | head -n 1)" "$dest/lib/$name"
+    done
+fi
+cat >"$dest/env.sh" <<'END'
+export LD_LIBRARY_PATH="$PWD/lib" PYTHONPATH="$PWD:$PWD/packages"
+export TT_METAL_HOME="$PWD/packages/ttnn" TT_METAL_RUNTIME_ROOT="$PWD/packages/ttnn"
+export RAPIDTT_LIB="$PWD/lib/librapidtt.so" PYTHONDONTWRITEBYTECODE=1
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS="${OMP_NUM_THREADS:-6}" GOMP_SPINCOUNT="${GOMP_SPINCOUNT:-1500}"
+export TT_LOGGER_LEVEL=error LOGURU_LEVEL=WARNING TT_METAL_OPERATION_TIMEOUT_SECONDS=15
+export HOME="$PWD" TT_METAL_CACHE_DIR="$PWD/cache"
+ulimit -c 0
+END
+# patchelf breaks this program, so it is called with its loader.
+printf 'rapid_python() { %s"$PWD/py/bin/python3.12" "$@"; }\n' "${loader:+$loader }" >>"$dest/env.sh"
+cat >"$dest/python" <<'END'
+#!/usr/bin/env bash
+set -eu
+cd "$(dirname "$0")"
+source ./env.sh
+END
+printf 'exec %s"$PWD/py/bin/python3.12" "$@"\n' "${loader:+$loader }" >>"$dest/python"
+chmod +x "$dest/python"
+
+# ---- the packages, the compiler, the library between two hosts ---------------------------------------------------------------------
+cat >"$tmp/packages.txt" <<'END'
+ttnn==0.84.0 --hash=sha256:ce20580d1b6032faf1dda8c8a9b498d6046bab17729106af4c28477d7fd3f0c9
+numpy==1.26.4 --hash=sha256:675d61ffbfa78604709862923189bad94014bef562cc35cf61d3a07bba02a7ed
+tokenizers==0.23.3 --hash=sha256:376851d22bcf9d650a5c3090bb83e6cf9e895fbf0595369fa4cd43c1f69b5f87
+loguru==0.8.0 --hash=sha256:e0fba09d6f76ba2d2f4bd1757122942f5a670c702e988b5efaeab99dacba0069
+networkx==3.7 --hash=sha256:e3fd2c13a7814cee3746340d8d7f8598a67f16a58bf47fb7f8793fab6efca1b0
+graphviz==0.21 --hash=sha256:54f33de9f4f911d7e84e4191749cac8cc5653f815b06738c54db9a15ab8b1e42
+pyyaml==6.0.4 --hash=sha256:93bfb2459195406a518e2f487a9bbf01df240175f31e06f5a252ac6734c7bbf0
+click==8.5.1 --hash=sha256:8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37
+ml_dtypes==0.7.0 --hash=sha256:3c4e47f553a04d33886160a9600e2313e5bee8c1c3da997baa23c8fecbfab189
+pillow==13.0.0 --hash=sha256:42d63be3af4f9b951b199b0a9d23365d37ab14687e6d77b74940432c8515c4ca
+END
+"$dest/python" "${install[@]}" --target "$dest/packages" -r "$tmp/packages.txt"
+fetch sfpi.txz deb11c3fa4b09345fd284fc52479a5f537885211f57dc4c28f4dc5512f65ae47 \
+    https://github.com/tenstorrent/sfpi/releases/download/8.4.0/sfpi_8.4.0_x86_64_debian.txz
+tar -xf "$tmp/sfpi.txz" -C "$dest/packages/ttnn/runtime"
+if [ -n "$nixos" ]; then
+    find "$dest/packages/ttnn/runtime/sfpi" -type f -perm /111 | while read -r program; do
+        ! patchelf --print-interpreter "$program" >/dev/null 2>&1 || patchelf --set-interpreter "$loader" "$program"
+    done
+fi
+./tools/build-fabric "$dest"
+
+# ---- does it work? ----------------------------------------------------------------------------------------------------------------
+"$dest/python" - <<'END'
+import ctypes, subprocess
+import numpy, PIL.Image, tokenizers, ttnn
+ctypes.CDLL('lib/librapidfabric.so')
+subprocess.run(['packages/ttnn/runtime/sfpi/compiler/bin/riscv-tt-elf-g++', '-mcpu=tt-bh', '-O2', '-flto', '-c', '-x', 'c++', '-', '-o', '/dev/null'],
+               input=b'int f(int x) { return 3*x; }', check=True)
+END
+rm -rf "$dest"/{generated,cache,.cache}
+complete=yes
+
+# On a host with cards: two things that would only be missed later, in words that say little (docs/build.md).
+for card in /sys/class/tenstorrent/*/device; do
+    [ -e "$card" ] || continue
+    [[ $(cat "$card/iommu_group/type" 2>/dev/null) == DMA* ]] ||
+        say "$(basename "$(realpath "$card")") cannot read the RAM of this host: the IOMMU is off, or it lets everything pass (iommu=pt)"
+    command -v tt-smi >/dev/null || { say "tt-smi is not in PATH: nobody could reset a card that hangs"; break; }
+done

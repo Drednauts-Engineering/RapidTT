@@ -1,0 +1,9 @@
+{
+  "value": {
+    "kv": "bfp8",
+    "layers.*.mixer.[kv]": "bfp8",
+    "*": "bfp4"
+  },
+  "quality": {"kl": 0.0191, "top1": 0.938},
+  "gb": {"cards": 19.5}
+}
