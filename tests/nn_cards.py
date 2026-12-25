@@ -41,7 +41,9 @@ def check(test, cards, say=print):
         for format, m in made.items():
             whole = unpack(pack(m, format), format, m.shape)
             for split, axis in ((None, None), ('inputs', 0), ('outputs', 1)):
-                is_part(cards.read(cards.load(weights, format, split)), whole, axis)
+                x = cards.load(weights, format, split)
+                if format != 'bfp2':                        # TT-NN has no such tiles. They stand there as words, and only kernels of ours read them (nn/dense.py)
+                    is_part(cards.read(x), whole, axis)
         # A product in two ways: the outputs divided and gathered, the inputs divided and summed
         rows = rng.standard_normal((32, 512), 'f')
         want = rows @ unpack(pack(made['bfp8'], 'bfp8'), 'bfp8', (512, 1024))

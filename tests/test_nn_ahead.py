@@ -5,6 +5,7 @@ from collections import Counter
 from math import inf
 import os
 from pathlib import Path
+import signal
 import subprocess
 import tempfile
 import unittest
@@ -70,8 +71,15 @@ class Places(unittest.TestCase):
             subprocess.run(['g++', '-std=c++20', '-O1', '-fsanitize=address,undefined', '-Wall', '-Werror', '-Wno-unused', '-o', program, source], check=True)
 
             def sent(kind, late, *letter, sizes=(128, 3), to=area):
-                out = subprocess.run([program, *map(str, (kind, late, *sizes, to, *letter))], check=True, capture_output=True, text=True).stdout
-                return {(core, to): value for core, to, value in (map(int, line.split()) for line in out.splitlines())}
+                # Where Linux spreads the addresses of a process wide (vm.mmap_rnd_bits = 32), one start in four of a program with the address sanitizer of GCC 12
+                # finds no room for itself, and says so without end. With this option it dies at once, and is started again.
+                for _ in range(40):
+                    done = subprocess.run([program, *map(str, (kind, late, *sizes, to, *letter))], capture_output=True, text=True,
+                                          env=dict(os.environ, ASAN_OPTIONS='handle_segv=0'))
+                    if done.returncode != -signal.SIGSEGV:
+                        break
+                self.assertEqual(done.returncode, 0, done.stdout+done.stderr)
+                return {(core, to): value for core, to, value in (map(int, line.split()) for line in done.stdout.splitlines())}
             from unittest.mock import patch
             from rapidtt.nn import moe
             experts = moe.Experts.__new__(moe.Experts)
