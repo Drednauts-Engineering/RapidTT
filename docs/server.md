@@ -76,6 +76,9 @@ What the server does:
 * The checkout serves as it is at this moment, with changes that are not committed.
 * Without `RAPIDTT_API_KEY` the server takes requests from everybody who reaches it.
 * It does not start while another process has the cards open.
+* **If a card stops**, the requests under way end with an error (`engine rank 1 exited`), and so does the server. `bin/rapidtt serve` then tries the cards, and if they do not
+  work it says what to type: `tt-smi -r 0 1` for both cards of a host. With two hosts it has to run on both at the same time, for the links between the cards. Then start the
+  server again. This is an alpha version: please open an issue, with what `bin/rapidtt --version` says and the end of `serve.trace` in the folder of logs that is named.
 * One line on the standard output says that it is ready, one or two minutes after the start, with Mistral 5 Flash about three, for its experts take 110 GB of
   the RAM of each host. If all kernels must be compiled it takes longer (they stay on the hosts for the next start): measured some 2 minutes with Qwen4 on one
   card, where the first start took 3 minutes in all, and 2.5 on four (4 minutes in all), some 1 minute with Muse Glimmer on two cards, and on four cards 1.5
