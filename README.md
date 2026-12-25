@@ -43,6 +43,9 @@ and 128 GB of RAM. Of the two cards of a host one is on PCIe Gen5 x16, and the o
 - **One person**: the mean speed of two long answers, one of code and one in Japanese. A token is a piece of text as the model reads and writes it. A small model proposes
   some tokens, and the large one checks them all at once, so the speed depends on what is written.
 - **Eight people together**: eight different long answers at the same time.
+- **Settings**: temperature 0 (always the likeliest token), and the reasoning effort `low`. A request that sets nothing gets temperature 1, as the publishers of the models
+  recommend. The small model is then wrong more often, so it is slower than the table says: with Mistral 5 Nano on four cards and the same eight questions, by 13% for one
+  person and by 9% for eight people together (measured once). The others have not been measured yet.
 - **Reading a long text**: some 16,000 tokens, of code and of Japanese. The slower one of the two. A text of some 260,000 tokens takes this long until the first token of the answer:
   <!-- longest en -->73.9 s with Muse Glimmer 1.5 (1), 20.8 s with Qwen4-35B-A3B (1), 31.2 s with Mistral 5 Nano (2 in one host)<!-- / -->.
 - **First token about a picture**: from the question with one picture to the first token. 640×480 / 1,600×1,200.
