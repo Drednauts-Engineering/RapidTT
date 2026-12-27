@@ -2,7 +2,11 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#if defined(__x86_64__)
 #include <immintrin.h>
+#else
+#include "avx2neon_min.h"   // AVX2/SSE shim for other hosts (aarch64 NEON)
+#endif
 #include <vector>
 
 // Experts some of whose inner values do nothing: their column of `down` is 0 in the release. A card needs neither that column nor their row of `up`.

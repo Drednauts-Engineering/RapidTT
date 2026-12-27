@@ -1,6 +1,10 @@
 #include <chrono>
 #include <cstdint>
+#if defined(__x86_64__)
 #include <immintrin.h>
+#else
+#include "avx2neon_min.h"   // AVX2/SSE shim for other hosts (aarch64 NEON)
+#endif
 
 // Wait until the cards of this host have written `number` or a later one to each of these words of its memory (rapidtt/nn/mail.py). The thread does not
 // sleep: the cards have nothing to do until it goes on. 1: they have not done it in so many seconds.

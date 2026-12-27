@@ -13,6 +13,13 @@ NAME = 'librapidtt.so'
 
 def library(tree=ROOT):
     """The library of a tree: build/native/KEY/librapidtt.so. KEY stands for the sources and the compiler."""
+    import platform
+    if platform.machine() not in ('x86_64', 'AMD64'):
+        # native/ is AVX2 on x86; on other hosts use a prebuilt port (e.g. the NEON shim build).
+        pre = os.environ.get('RAPIDTT_PREBUILT_LIB')
+        if pre and os.path.isfile(pre):
+            return Path(pre)
+        raise SystemExit('non-x86 host: set RAPIDTT_PREBUILT_LIB to a ported librapidtt.so')
     compiler = shutil.which(os.environ.get('CXX', 'c++'))
     if not compiler or not shutil.which('cmake'):
         raise SystemExit(f'{NAME} is built from native/: cmake and a C++ compiler must be in PATH')
