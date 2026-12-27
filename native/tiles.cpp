@@ -1,7 +1,11 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#if defined(__x86_64__)
 #include <immintrin.h>
+#else
+#include "avx2neon_min.h"   // AVX2/SSE shim for other hosts (aarch64 NEON)
+#endif
 
 // Tiles of rapidtt/nn/weights.py from whole matrices, for tools/convert. The NumPy code there says what they are, and gives the same bytes.
 

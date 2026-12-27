@@ -1,7 +1,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#if defined(__x86_64__)
 #include <immintrin.h>
+#else
+#include "avx2neon_min.h"   // AVX2/SSE shim for other hosts (aarch64 NEON)
+#endif
 
 // Visit IDs in ascending order. Only strictly better scores displace an
 // incumbent, so ties (including NaNs, ranked last) keep the smaller ID.

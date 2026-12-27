@@ -3,7 +3,11 @@
 #include <cstdint>
 #include <cstring>
 #include <fcntl.h>
+#if defined(__x86_64__)
 #include <immintrin.h>
+#else
+#include "avx2neon_min.h"   // AVX2/SSE shim for other hosts (aarch64 NEON)
+#endif
 #include <sys/mman.h>
 #include <sys/uio.h>
 #include <unistd.h>

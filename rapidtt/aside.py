@@ -37,6 +37,7 @@ from .nn.launch import KERNELS, version, words
 
 NAMES = dict(                       # what is called, as the linker knows it
     manager='_ZN2tt8tt_metal8internal20service_core_managerERNS0_11distributed10MeshDeviceE',
+    manager0='_ZN2tt8tt_metal8internal20service_core_managerEv',   # newer tt-metal: a no-arg singleton
     rules='_ZN2tt8tt_metal8internal18ServiceCoreManager4implEv',
     borrowed='_ZNK2tt8tt_metal8internal22ServiceCoreManagerImpl15is_service_coreEiNS_7xy_pairE',
     context='_ZN2tt8tt_metal12MetalContext8instanceEN4ttsl10StrongTypeIiNS0_12ContextIdTagEEE',
@@ -98,7 +99,10 @@ class Metal:
     def __init__(self, tt, mesh, at):
         self.lib = c.CDLL(str(Path(tt.__file__).resolve().parent/'build/lib/libtt_metal.so'))
         self.mesh, self.chip = c.c_void_p(pointer(mesh)), mesh.get_device_id(tt.MeshCoordinate(*at))
-        self.manager = c.c_void_p(self('manager', c.c_void_p, self.mesh))
+        if hasattr(self.lib, NAMES['manager']):
+            self.manager = c.c_void_p(self('manager', c.c_void_p, self.mesh))
+        else:                       # newer tt-metal takes no mesh
+            self.manager = c.c_void_p(self('manager0', c.c_void_p))
         self.card = c.c_void_p(self('card', c.c_void_p, self.mesh, *map(c.c_size_t, at)))
         self.context = c.c_void_p(self('context', c.c_void_p, 0))
         self.cluster = c.c_void_p(self('cluster', c.c_void_p, self.context))
@@ -110,9 +114,11 @@ class Metal:
 
     def unused(self):
         """The cores that nobody has, as TT-Metal counts them: (11, y) in a grid of 11 x 10 for the programs."""
-        found, rules = Vector(), c.c_void_p(self('rules', c.c_void_p, self.manager))
+        rules = c.c_void_p(self('rules', c.c_void_p, self.manager))
         dispatcher = c.c_void_p(self('dispatcher', c.c_void_p, self.context))
-        self('unused', None, c.byref(found), dispatcher, self.chip)             # a result of this kind goes to the first argument
+        # std::vector by value: on aarch64 the hidden return slot goes in x8, which ctypes/libffi
+        # sets only when restype is the structure itself, not when it is None with a byref first arg
+        found = self('unused', Vector, dispatcher, self.chip)
         count = ((found.end or 0)-(found.begin or 0))//c.sizeof(Core)
         cores = [Core.from_address(found.begin+i*c.sizeof(Core)) for i in range(count)]
         return [(k.x, k.y) for k in cores if not self('borrowed', c.c_bool, rules, self.chip, k)]

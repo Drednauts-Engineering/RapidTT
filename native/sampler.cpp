@@ -10,7 +10,11 @@
 #include <numeric>
 #include <thread>
 #include <vector>
+#if defined(__x86_64__)
 #include <immintrin.h>
+#else
+#include "avx2neon_min.h"   // AVX2/SSE shim for other hosts (aarch64 NEON)
+#endif
 extern "C" __m256 _ZGVdN8v_expf(__m256);        // libmvec
 extern "C" __m256d _ZGVdN4v_exp(__m256d);
 namespace {

@@ -2,7 +2,11 @@
 #include <bit>
 #include <cstdint>
 #include <cstring>
+#if defined(__x86_64__)
 #include <immintrin.h>
+#else
+#include "avx2neon_min.h"   // AVX2/SSE shim for other hosts (aarch64 NEON)
+#endif
 
 // What the CPU reference reads from its history, then what both the reference and the packing for the cards do with rows
 // of weights, and last the tiles of the matrix engine.
