@@ -53,7 +53,7 @@ class Tell(unittest.TestCase):
 
     def test_tell(self):
         c = self.cards
-        for most, cap in (1, None), (8, None), (16, None), (32, None), (8, SoftCap(1.1, 20.)):
+        for most, cap in (1, None), (8, None), (16, None), (32, None), (8, SoftCap(1.1, 20.)), (16, SoftCap(1.1, 20.)):
             with self.subTest(most, cap=cap):
                 rng, rows = np.random.default_rng(most), Rows(c, most)
                 words = -(-WORDS//32//c.n)*32
@@ -66,9 +66,9 @@ class Tell(unittest.TestCase):
                 told, (_, each, cores) = c.read(draw.tell(c, y_, rows, words, WORDS, rest, cap)), draw.shape(y_)
                 full = 0
                 for i, got in zip(here(c), told):
-                    got = got.reshape(rows.tile, cores, draw.TOLD)
-                    want = np.array([told_of(y[r, i*words:min((i+1)*words, WORDS)], heats[r] if r < most else 0, each, cores,
-                                             cap and (cap.scale/cap.limit, cap.limit)) for r in range(rows.tile)])
+                    got = got.reshape(rows.tile, cores, draw.TOLD)[:most]
+                    want = np.array([told_of(y[r, i*words:min((i+1)*words, WORDS)], heats[r], each, cores,
+                                             cap and (cap.scale/cap.limit, cap.limit)) for r in range(most)])
                     self.assertEqual([[heard(w) for w in row] for row in got], [[heard(w) for w in row] for row in want])
                     full += np.count_nonzero(want[:, :, 0] >> 16 != 0x7f80)
                     got, want = (a[:, :, 1].copy().view('<f4') for a in (got, want))
@@ -78,7 +78,7 @@ class Tell(unittest.TestCase):
                     self.assertLess(off.max(), 3e-4 if cap else 2e-4, f'row {worst[0]}, core {worst[1]}: {got[worst]} for {want[worst]}')
                 self.assertGreater(full, 0 if most > 2 else -1, 'no core had more words than it can name')
                 for i, got in zip(here(c), c.read(rest)):
-                    for r in range(rows.tile):
+                    for r in range(most):
                         np.testing.assert_array_equal(draw.row_of(got, rows.tile, r)[:words], parts[i][r])
 
     def test_weights(self):

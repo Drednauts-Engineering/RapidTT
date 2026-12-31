@@ -14,7 +14,7 @@
 #include <cstdint>
 
 namespace draw {
-constexpr uint32_t rows = NN_ROWS, each = NN_EACH, cores = NN_PARTS;    // rows of a tile of the line, its tiles on a core, its cores
+constexpr uint32_t rows = NN_ROWS, active_rows = NN_MOST < NN_ROWS ? NN_MOST : NN_ROWS, each = NN_EACH, cores = NN_PARTS;
 constexpr uint32_t most = 13, told = 64, none = 0x7f80;                 // words that a core names, bytes, infinity
 constexpr uint32_t cb_x = 0, cb_row = 1, cb_room = 2, cb_told = 3, cb_best = 16, cb_sums = 17, cb_found = 18;
 constexpr uint32_t masks = (each+31)/32;                                // tiles. Column t of a row has a bit for each word of tile t

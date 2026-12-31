@@ -16,7 +16,7 @@ namespace {
 using namespace sfpu_rows;
 using sfpi::vInt;
 
-constexpr uint32_t groups = rows/4;
+constexpr uint32_t groups = (active_rows+3)/4;
 constexpr uint32_t X = 0, SUMS = 1, ROW = 2, BITS = 3, FOUND = 4;       // tiles of DST
 constexpr float doublings = 1.44269504f;                                // e is 2 to this
 

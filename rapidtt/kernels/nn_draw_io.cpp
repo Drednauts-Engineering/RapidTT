@@ -17,16 +17,16 @@ inline int32_t order(uint32_t x) { return static_cast<int32_t>(static_cast<int32
 
 inline void largest(uint32_t from, uint32_t n, uint32_t to) {
     invalidate_l1_cache();
-    for (uint32_t r = 0; r < rows; ++r) {
+    for (uint32_t r = 0; r < active_rows; ++r) {
         int32_t best = order(nn::words(from)[r]);
         for (uint32_t i = 1; i < n; ++i) best = std::max(best, order(nn::words(from+size*i)[r]));
         nn::words(to)[r] = static_cast<uint32_t>(order(static_cast<uint32_t>(best)));
     }
-    nn::settle(to+4*(rows-1));
+    nn::settle(to+4*(active_rows-1));
 }
 
 inline void send(uint32_t from, uint32_t core, uint32_t to, uint32_t flag) {
-    noc_async_write(from, nn::at(core, to), 4*rows);
+    noc_async_write(from, nn::at(core, to), 4*active_rows);
     nn::tell(core, flag);
 }
 
@@ -37,8 +37,8 @@ inline void agree(uint32_t self, bool has_words) {
     if (has_words) cb_wait_front(cb_best, 1);
     invalidate_l1_cache();
     const auto best = nn::words(get_read_ptr(cb_best));
-    for (uint32_t r = 0; r < rows; ++r) nn::words(mine)[r] = has_words ? best[place(r, 0)] : lowest;
-    nn::settle(mine+4*(rows-1));
+    for (uint32_t r = 0; r < active_rows; ++r) nn::words(mine)[r] = has_words ? best[place(r, 0)] : lowest;
+    nn::settle(mine+4*(active_rows-1));
     send(mine, self-x, room+size*x, of_row);
     if (x == 0) {
         const uint32_t n = std::min<uint32_t>(NN_WIDE, cores-self);
@@ -49,7 +49,7 @@ inline void agree(uint32_t self, bool has_words) {
     if (self == 0) {
         nn::until(nn::words(of_all), lines);
         largest(room+size*NN_WIDE, lines, result);
-        mcast::write(result, nn::over(0, NN_LAST, result), 4*rows, NN_LAST);
+        mcast::write(result, nn::over(0, NN_LAST, result), 4*active_rows, NN_LAST);
         nn::tell_all(0, NN_LAST, ready, 1, NN_LAST);
     }
     nn::until(nn::words(ready), 1);
@@ -57,14 +57,15 @@ inline void agree(uint32_t self, bool has_words) {
     if (!has_words) return;
     cb_reserve_back(cb_row, 1);
     const auto tile = nn::words(get_write_ptr(cb_row)), heat = nn::words(get_common_arg_val<uint32_t>(1));
-    for (uint32_t r = 0; r < rows; r += 16)
+    constexpr uint32_t row_faces = (active_rows+15)/16*16;
+    for (uint32_t r = 0; r < row_faces; r += 16)
         for (uint32_t i = 0; i < 256; ++i) tile[place(r, 0)+i] = 0;
-    for (uint32_t r = 0; r < rows; ++r) {
-        const bool wanted = r < NN_MOST && heat[r];     // otherwise nobody draws from it: no word is near this
+    for (uint32_t r = 0; r < active_rows; ++r) {
+        const bool wanted = heat[r] != 0;
         tile[place(r, 0)] = wanted ? nn::words(result)[r] : beyond;
         tile[place(r, 1)] = wanted ? heat[r] : nn::bits(1e6f);
     }
-    nn::settle(tile+place(rows-1, 1));
+    nn::settle(tile+place(active_rows-1, 1));
     cb_push_back(cb_row, 1);
 }
 
@@ -83,7 +84,7 @@ inline void tell(uint32_t self, uint32_t tiles, uint32_t n) {
     }
     invalidate_l1_cache();
     const auto sums = nn::words(get_read_ptr(cb_sums)), found = nn::words(get_read_ptr(cb_found));
-    for (uint32_t r = noc_index; r < rows; r += 2) {
+    for (uint32_t r = noc_index; r < active_rows; r += 2) {
         const auto to = nn::words(stage+told*r);
         const uint32_t best = nn::words(largest)[r];
         uint32_t named = 0, left_out = none;
@@ -120,8 +121,8 @@ void kernel_main() {
         cb_push_back(cb_x, each);
         agree(self, n > 0);
     } else {
-        constexpr uint32_t bytes = 32*rows*4;           // of a tile, a page
-        for (uint32_t t = 0; t < each; ++t) noc_async_write(tiles+t*bytes, nn::page(get_common_arg_val<uint32_t>(3), bytes, self*each+t), bytes);
+        constexpr uint32_t bytes = 32*rows*4, write_bytes = (rows == 32 && active_rows <= 16) ? bytes/2 : bytes;
+        for (uint32_t t = 0; t < each; ++t) noc_async_write(tiles+t*bytes, nn::page(get_common_arg_val<uint32_t>(3), bytes, self*each+t), write_bytes);
     }
     tell(self, tiles, n);
     noc_async_write_barrier();
