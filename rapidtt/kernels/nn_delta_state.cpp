@@ -201,12 +201,16 @@ void kernel_main() {
                 noc_async_read(from+8192, to+8192, 128*value);
             } else noc_async_read(from, to, steps_bytes);
         }
-        if (together || asked.five()) {
-            constexpr uint32_t n = together ? 1 : 5;
-            static_assert(nn::counted(4*n*key+4*(taps-1)+1));
+        if (together) {
+            static_assert(nn::counted(4*key+4*(taps-1)+1));
             const uint32_t line = get_common_arg_val<uint32_t>(0), dest = raw_row(k, taps-1);
-            first_rows<n>(line, source(my_head(), 0, 0), key, dest);
-            first_rows<n>(line, source(my_head(), 0, key), key, dest+key*piece_bytes);
+            first_rows<1>(line, source(my_head(), 0, 0), key, dest);
+            first_rows<1>(line, source(my_head(), 0, key), key, dest+key*piece_bytes);
+        } else if (asked.five()) {
+            static_assert(nn::counted(4*8*key+4*(taps-1)+1));
+            const uint32_t line = get_common_arg_val<uint32_t>(0), dest = raw_row(k, taps-1);
+            first_rows_n(asked.tokens, line, source(my_head(), 0, 0), key, dest);
+            first_rows_n(asked.tokens, line, source(my_head(), 0, key), key, dest+key*piece_bytes);
         } else if (asked.four()) {
             static_assert(nn::counted(8*key*updates+4*(taps-1)+1));
             const uint32_t line = get_common_arg_val<uint32_t>(0), dest = raw_row(k, taps-1);
@@ -239,9 +243,9 @@ void kernel_main() {
         while (nn::clock()-start < NN_READING*table[1]) {}
         nn::ring::resume(nn::me(), NN_TOLD, NN_COMMONS-3*NN_TOLD);
     }
-    const bool pair = NN_HELPER && table[1] == 1 && table[0] == 4, beside = sharing_keys(table);
+    const bool pair = NN_HELPER && table[1] == 1 && (updates == 1 ? table[0] >= 5 && table[0] <= 8 : table[0] == 4), beside = sharing_keys(table);
     if (pair && my_lane() == 1) help(heads_at, states, decays);
-    if (beside && my_lane() == key_lane) tell(job_keys, key_tokens, 0, 0);
+    if (beside && my_lane() == key_lane) tell(job_keys, table[0], 0, 0);
     Found found{};
     for (uint32_t k = 0; now.next(); ++k) {
         const uint32_t p = now.position(), m = now.tokens;

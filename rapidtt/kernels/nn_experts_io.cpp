@@ -269,7 +269,7 @@ void stream(Units& units, nn::word* z, uint32_t workers) {
     nn::mark(1);
     while (g < groups || units.more() || handed != started || coming) {
         const bool free = noc_cmd_buf_ready(noc_index, read_cmd_buf);
-        invalidate_l1_cache();
+        if (z || coming || NN_CARRY) invalidate_l1_cache();
         if (z && *z) {
             readied();
             z = nullptr;

@@ -254,7 +254,7 @@ void kernel_main() {
     for (uint32_t there = 0; there < pieces || !stream.done();) {
         stream.open();
         stream.close();
-        invalidate_l1_cache();
+        if (there < pieces || NN_BROUGHT) invalidate_l1_cache();
         if (there < pieces && here(room, ready, there)) {   // the next piece of the input
             cb_push_back(cb_x+side, tiles_of(there));
             nn::mark(there ? 3 : 2);

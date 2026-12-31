@@ -15,8 +15,10 @@ inline uint32_t peer(uint32_t lane) {
 }
 
 // With three updates lane 1 and its semaphore are for the fold. Otherwise the keys can take them.
-constexpr uint32_t key_lane = updates == 1 ? 1 : 2, key_tokens = updates == 1 ? 5 : 4;
-inline bool sharing_keys(nn::word* table) { return NN_KEYS_BESIDE && table[1] == 1 && table[0] == key_tokens; }
+constexpr uint32_t key_lane = (updates == 1 && !NN_HELPER) ? 1 : 2, key_tokens = updates == 1 ? 5 : 4;
+inline bool sharing_keys(nn::word* table) {
+    return NN_KEYS_BESIDE && table[1] == 1 && (updates == 1 ? table[0] >= 5 && table[0] <= 8 : table[0] == key_tokens);
+}
 
 // The runs of a core in a step (nn/rows.py), one after the other
 struct Runs {
@@ -33,7 +35,7 @@ struct Runs {
         return true;
     }
     bool four() const { return updates == 3 && rows >= 4 && rows <= 8 && tokens == 4 && table[1] == 1; }
-    bool five() const { return updates == 1 && rows == 8 && tokens == 5 && table[1] == 1; }
+    bool five() const { return updates == 1 && rows == 8 && tokens >= 5 && tokens <= 8 && table[1] == 1; }
     uint32_t position() const { return table[4+rows+row]; }
     uint32_t slot() const { return table[4+2*rows+row]; }
 };
@@ -57,6 +59,20 @@ template<uint32_t n> inline void first_rows(uint32_t line, uint32_t tile, uint32
         const uint32_t at = line+(tile+i)%NN_EACH*512;
         noc_async_read_one_packet_set_state(nn::at((tile+i)/NN_EACH, at), 32);
 #pragma GCC unroll 8
+        for (uint32_t r = 0; r < n; ++r) {
+            const uint32_t dest = to+64*i+r*wide*piece_bytes;
+            noc_async_read_one_packet_with_state(at+32*r, dest);
+            noc_async_read_one_packet_with_state(at+32*r+256, dest+32);
+        }
+    }
+}
+inline void first_rows_n(uint32_t n, uint32_t line, uint32_t tile, uint32_t count, uint32_t to) {
+    if (n == 8) return first_rows<8>(line, tile, count, to);
+    if (n == 5) return first_rows<5>(line, tile, count, to);
+#pragma GCC unroll 4
+    for (uint32_t i = 0; i < count; ++i) {
+        const uint32_t at = line+(tile+i)%NN_EACH*512;
+        noc_async_read_one_packet_set_state(nn::at((tile+i)/NN_EACH, at), 32);
         for (uint32_t r = 0; r < n; ++r) {
             const uint32_t dest = to+64*i+r*wide*piece_bytes;
             noc_async_read_one_packet_with_state(at+32*r, dest);

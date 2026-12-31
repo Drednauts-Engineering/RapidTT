@@ -30,11 +30,11 @@ inline void bring(uint32_t line, uint32_t tile, uint32_t count, uint32_t r, uint
 }
 
 // A spare lane gets the pieces and pair coefficients at the same addresses as on lane 0. It returns only X, not W.
-inline void get_keys() {
+inline void get_keys(uint32_t n) {
     const uint32_t flag = get_semaphore(key_lane-1), owner = peer(0), parts = get_write_ptr(cb_parts), pairs = get_write_ptr(cb_pairs);
     nn::until(nn::words(flag), 1);
     stamp(8);
-    noc_async_read(nn::at(owner, parts), parts, (key_tokens*wide+31)/32*4096);
+    noc_async_read(nn::at(owner, parts), parts, (n*wide+31)/32*4096);
     nn::until(nn::words(flag), 2);
     noc_async_read(nn::at(owner, pairs), pairs, 4096);
     noc_async_read_barrier();
@@ -76,7 +76,7 @@ void kernel_main() {
     const uint32_t head = my_head();
     Runs brought(table), now(table);
     if (!brought.next()) {
-        if (my_lane() == key_lane && sharing_keys(table)) get_keys();
+        if (my_lane() == key_lane && sharing_keys(table)) get_keys(table[0]);
         return;
     }
 
@@ -96,11 +96,14 @@ void kernel_main() {
             cb_wait_front(cb_again, 1);
             cb_pop_front(cb_again, 1);
         }
-        if (together || brought.five()) {
-            constexpr uint32_t n = together ? 1 : 5;
-            static_assert(nn::counted(n*(4*value+2)));
-            first_rows<n>(line, source(head, 0, 2*key), value, to+2*key*piece_bytes);
-            first_rows<n>(line, NN_AT_Z+head*value, value, to+record*piece_bytes);
+        if (together) {
+            static_assert(nn::counted(4*value+2));
+            first_rows<1>(line, source(head, 0, 2*key), value, to+2*key*piece_bytes);
+            first_rows<1>(line, NN_AT_Z+head*value, value, to+record*piece_bytes);
+        } else if (brought.five()) {
+            static_assert(nn::counted(8*(4*value+2)));
+            first_rows_n(m, line, source(head, 0, 2*key), value, to+2*key*piece_bytes);
+            first_rows_n(m, line, NN_AT_Z+head*value, value, to+record*piece_bytes);
         } else if (brought.four()) {
             static_assert(nn::counted(8*(updates*value+key+value)+4*(1+updates)));
             for (uint32_t u = 0; u < updates; ++u)

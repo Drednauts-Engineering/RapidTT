@@ -204,12 +204,12 @@ class Delta:
                 top = 14 if index == 19 else 15
                 launch.buffers[-1].format_descriptors = [tt.CBFormatDescriptor(i, tt.float32, 4096, tt.TileDescriptor(h, 32)) for i, h in ((index, 32), (top, 16))]
         # Spare lanes can fold the window and solve X. With one update only X pays for the trip.
-        helper = s.updates == 3 and 4 <= rows.most <= 8 and lanes >= 2
+        helper = (s.updates == 3 and 4 <= rows.most <= 8 and lanes >= 2) or (s.updates == 1 and rows.most == 8 and lanes >= 3)
         keys_beside = (helper and lanes >= 3) or (s.updates == 1 and rows.most == 8 and lanes >= 2)
         size = dict(rows=rows.most, updates=s.updates, key=key, value=value, ahead=ahead, keys_beside=keys_beside)
         each, out_each = (t.memory_config().shard_spec.shape[1]//32 for t in (p, y))
         moves = dict(size, **apart.constants(), heads=self.heads, lanes=lanes, heads_of_all=s.values, fans=s.fans, each=each,
-                     out_each=out_each, weights=self.weights.shape[-1]*4, **{f'at_{m}': at for m, at in self.at.items()})
+                     out_each=out_each, weights=self.weights.shape[-1]*4, helper=helper, **{f'at_{m}': at for m, at in self.at.items()})
         common = [x.buffer_address() for x in (p, y, rows.table, self.conv, self.matrix, self.weights)]
         # The states of eight people take as long to come as all the rest, and longer if the memory brings weights at the same time
         waits = self.heads*4096*(key*value+key+value)//GIVEN                    # clocks for those of one
@@ -219,7 +219,7 @@ class Delta:
             launch.semaphore(cores=cores)
         if keys_beside:
             launch.semaphore(cores=cores)
-        launch.move('nn_delta_state', cores, 0, common=[*common, *told], told=len(told)//3, reading=waits, helper=helper, **moves)
+        launch.move('nn_delta_state', cores, 0, common=[*common, *told], told=len(told)//3, reading=waits, **moves)
         launch.move('nn_delta_rows', cores, 1, common=common, **moves)
 
         def bits(x):
