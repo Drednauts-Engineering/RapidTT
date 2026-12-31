@@ -314,16 +314,33 @@ class Driver(BatchDriver):
         copies = self._copies(decode)
         others = [l for l in decode if l not in copies]         # they draft with the model
         entries, depths = self._drafting(others)
+        draft_lives = [l for l in others if l.fed]
         # How many drafts the next step has is decided now, by what was right until now: at the end of this one the cards would wait for that.
         self.later = None if read else self._worth(decode, self._drafting(decode)[1], self.micro)[0]
         (begun, those), self.asked = self.asked or (None, 0), None
         ahead = begun == entries and those
         depth, drafted = self._worth(decode, (those,) if ahead else depths, self.micro//2 if read else self.micro, copies, started=ahead)
         rows = {l: 1+n for l, n in drafted.items()}
+        recorded = self._draft_recorded_depth(len(entries), depth) if depth and draft_lives else 0
+        if recorded and any(l.fed+recorded > self._limit for l in draft_lives):
+            depth, recorded = 0, 0
+            for cand in sorted(depths, reverse=True):
+                rec_c = self._draft_recorded_depth(len(entries), cand)
+                if rec_c and all(l.fed+rec_c <= self._limit for l in draft_lives):
+                    depth, recorded = cand, rec_c
+                    break
+            for l in draft_lives:
+                rows[l] = min(rows[l], 1+depth)
+            if ahead and depth != those:
+                model.discard_drafts()
         for l, n in self._share(read, self.micro-sum(rows.values())).items():
             if n := self._until_mark(l.key, n, chunk=False):
                 rows[l] = n
-        if not self._ensure_pages({l.key: l.fed+n for l, n in rows.items()}, shield_rids):
+        demand = {l.key: l.fed+n for l, n in rows.items()}
+        if depth and recorded:
+            for l in draft_lives:
+                demand[l.key] = max(demand[l.key], l.fed+recorded)
+        if not self._ensure_pages(demand, shield_rids):
             return self._step([l for l in lives if l.key.rid in self.reqs], shield_rids=shield_rids)
         # What is known, for a prompt the next rows, and then the drafts behind it.
         chunks, drafts, clock = {l: l.inputs(min(n, l.pending)) for l, n in rows.items()}, {}, time.monotonic()
@@ -402,10 +419,14 @@ class Driver(BatchDriver):
             copies = self._copies(ends)
             others = [l for l in ends if l not in copies]
             if self.later and others:
-                self.asked, self.drafting = (self._drafting(others)[0], self.later), time.monotonic()
-                self.model.draft_multi_ahead(*self.asked)
-                if getattr(self.model.net, 'ngrams', None):   # the first row of each is known before its drafts
-                    self.model.net.table.ahead_of((l.seq.tokens, l.generated[-1]) for l in others)
+                draft_lives = [l for l in others if l.fed]
+                entries = self._drafting(others)[0]
+                recorded = self._draft_recorded_depth(len(entries), self.later) if entries else 0
+                if recorded and self._have_pages({l: range(recorded) for l in draft_lives}):
+                    self.asked, self.drafting = (entries, self.later), time.monotonic()
+                    self.model.draft_multi_ahead(*self.asked)
+                    if getattr(self.model.net, 'ngrams', None):   # the first row of each is known before its drafts
+                        self.model.net.table.ahead_of((l.seq.tokens, l.generated[-1]) for l in others)
             else:               # nobody waits for the draft model: the next step can begin
                 rows = self._worth(ends, (), self.micro, copies)[1] if copies else {}
                 drafts = {l: draft[:rows[l]] for l, draft in copies.items() if rows[l]}
@@ -447,9 +468,17 @@ class Driver(BatchDriver):
         self._tell()                                    # not with the next decision: there is none as long as nobody comes or leaves
         self._retire(finished)
 
+    def _draft_recorded_depth(self, n_entries, depth):
+        if not n_entries or not depth:
+            return 0
+        key = self.model.drafts(n_entries, depth)
+        return key[2] if key is not None else 0
+
     def _have_pages(self, chunks):
         """For these rows of each."""
         pool, slots = self.paged_kv, self.model.slots
+        if pool is None:
+            return all(l.fed+len(chunk) <= self._limit for l, chunk in chunks.items())
         return all(l.fed+len(chunk) <= self._limit and pool.needed_pages(l.fed+len(chunk)) <= len(pool.pages_of(int(slots[l.seq])))
                    for l, chunk in chunks.items())
 
