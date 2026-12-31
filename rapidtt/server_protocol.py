@@ -1,7 +1,9 @@
 """OpenAI / vLLM request validation and response shapes for the RapidTT server (standard library only)."""
 from __future__ import annotations
 
+import json
 import math
+import os
 import secrets
 import string
 import time
@@ -249,6 +251,20 @@ def response_format(body):
             raise bad('response_format.json_schema.schema must be an object', 'response_format')
         return js.get('schema') or {'type': 'object'}
     return {'type': 'object'}
+
+
+def response_format_grammar(body) -> str | None:
+    schema = response_format(body)
+    if schema is None:
+        return None
+    rf = body['response_format']
+    if rf['type'] == 'json_schema':
+        js = rf['json_schema']
+        if 'strict' in js and type(js['strict']) is not bool:
+            raise bad('response_format.json_schema.strict must be a boolean', 'response_format')
+        if not js.get('strict', os.environ.get('RAPIDTT_STRICT_JSON_DEFAULT') == '1'):
+            return None
+    return json.dumps(schema, separators=(',', ':'))
 
 
 def logprobs_chat(tok, entries):

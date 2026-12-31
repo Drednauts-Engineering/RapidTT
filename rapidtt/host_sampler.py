@@ -26,6 +26,7 @@ from functools import lru_cache
 
 import numpy as np
 
+from . import grammar
 from .ops import backend
 from .spec import MODEL
 
@@ -91,6 +92,8 @@ class SamplingParams:
     ignore_eos: bool = False
     min_tokens: int = 0
     stop_token_ids: tuple = ()
+    json_schema: str | None = None
+    grammar_after_token: int | None = None
 
     @property
     def greedy(self) -> bool:
@@ -100,7 +103,7 @@ class SamplingParams:
     def processed(self) -> bool:
         """True when the committed tokens can differ from the device argmax."""
         return bool(self.repetition_penalty != 1 or self.presence_penalty or self.frequency_penalty or
-                    self.logit_bias or self.min_tokens or not self.greedy)
+                    self.logit_bias or self.min_tokens or self.json_schema or not self.greedy)
 
     @property
     def device_greedy(self) -> bool:
@@ -113,13 +116,16 @@ class SamplingParams:
                                           'top_logprobs', 'ignore_eos', 'min_tokens')}
         d['logit_bias'] = sorted([int(k), float(v)] for k, v in self.logit_bias.items())
         d['stop_token_ids'] = sorted(int(t) for t in self.stop_token_ids)
+        for key in ('json_schema', 'grammar_after_token'):
+            if getattr(self, key) is not None:
+                d[key] = getattr(self, key)
         return d
 
     @classmethod
     def from_wire(cls, d: dict) -> 'SamplingParams':
         p = cls(**{k: d[k] for k in ('temperature', 'top_p', 'top_k', 'min_p', 'repetition_penalty',
                                      'presence_penalty', 'frequency_penalty', 'seed', 'logprobs',
-                                     'top_logprobs', 'ignore_eos', 'min_tokens') if k in d})
+                                     'top_logprobs', 'ignore_eos', 'min_tokens', 'json_schema', 'grammar_after_token') if k in d})
         p.logit_bias = {int(k): float(v) for k, v in d.get('logit_bias', [])}
         p.stop_token_ids = tuple(int(t) for t in d.get('stop_token_ids', []))
         p.validate()
@@ -146,6 +152,10 @@ class SamplingParams:
         num('frequency_penalty', -2, 2)
         num('top_logprobs', 0, 20, integer=True)
         num('min_tokens', 0, CONTEXT, integer=True)
+        if self.json_schema is not None and (not isinstance(self.json_schema, str) or len(self.json_schema.encode()) > 48 << 10):
+            raise ValueError('json_schema must be a string of at most 48 KiB')
+        if self.grammar_after_token is not None:
+            num('grammar_after_token', 0, VOCAB-1, integer=True)
         if self.seed is not None and (type(self.seed) is not int or not -(1 << 63) <= self.seed < (1 << 64)):
             raise ValueError('seed must be a 64-bit integer')
         for k, v in self.logit_bias.items():
@@ -169,6 +179,7 @@ class HostSampler:
     def __init__(self, params: SamplingParams, prompt_ids=()):
         self._row, self._rows = library()
         self.p = params
+        self._grammar = grammar.create(params.json_schema, after_token=params.grammar_after_token) if params.json_schema else None
         self.rng = _rng(params.seed)
         self.prompt = None
         if params.repetition_penalty != 1:
@@ -202,6 +213,20 @@ class HostSampler:
                  self._bias.get(i, 0.)) for i in sorted(ids)], dtype=_EDIT)
         return self._edits
 
+    def _masked_edits(self, allowed, edits):
+        blocked = allowed == 0
+        if self.n_out < self.p.min_tokens:
+            blocked[self._stop_mask] = True
+            if blocked.all():
+                blocked[self._grammar.eos_token] = False
+        keep = edits[(edits['count'] != -2) & ~blocked[edits['id']]]
+        blocked[keep['id']] = True
+        ids = np.flatnonzero(blocked)
+        combined = np.empty(len(ids), _EDIT)
+        combined['id'], combined['count'], combined['bias'] = ids, -2, 0.
+        combined[ids.searchsorted(keep['id'])] = keep
+        return combined
+
     def _sample_row(self, row, draft=None, u=None):
         """A token, and with logprobs (token, logprob, [(ID, logprob), ...]) of the raw logits, the best first. u: the random number, if it
         is there already."""
@@ -210,6 +235,17 @@ class HostSampler:
         if row.shape != (VOCAB,):
             raise ValueError('invalid logits row')
         edits, result = self._sparse(), self._result
+        if self._grammar is not None and self._grammar.active:
+            allowed = self._grammar.allowed_mask() if hasattr(self._grammar, 'allowed_mask') else (self._grammar.mask_logits(row) != -np.inf)
+            if allowed is not None:
+                if p.greedy and not (p.logprobs or self._penalties or self._bias or self.n_out < p.min_tokens):
+                    if not np.isfinite(row).all():
+                        raise FloatingPointError(_ERRORS[-1])
+                    idx = np.flatnonzero(allowed)
+                    if not len(idx):
+                        raise FloatingPointError(_ERRORS[-2])
+                    return int(idx[int(np.argmax(row[idx]))]), None
+                edits = self._masked_edits(allowed, edits)
         u_rand = u if u is not None else 0. if p.greedy else self.rng.random()
         tok = self._row(row.ctypes.data, edits.ctypes.data, len(edits), self._opts, -1 if draft is None else int(draft), -1,
                         u_rand, self._random, result)
@@ -225,6 +261,8 @@ class HostSampler:
     def _commit(self, token):
         if not 0 <= token < VOCAB:
             raise ValueError('invalid committed token ID')
+        if self._grammar is not None:
+            self._grammar.consume(token)
         self.n_out += 1
         self.counts[token] = count = self.counts.get(token, 0) + 1
         if self.n_out == self.p.min_tokens:
@@ -248,7 +286,7 @@ class HostSampler:
         """The direct draws of a whole block, some rows in parallel, and then the next ones if all drafts there were right: the
         tokens to keep, or None if this must go row by row."""
         p = self.p
-        if p.logprobs or p.greedy or self._penalties or self._bias or self.n_out < p.min_tokens:
+        if self._grammar is not None or p.logprobs or p.greedy or self._penalties or self._bias or self.n_out < p.min_tokens:
             return None
         rows, state = np.ascontiguousarray(rows, dtype=np.float32), self.rng.bit_generator.state
         draws, kept = self.rng.random(len(rows)), []
@@ -273,7 +311,15 @@ class HostSampler:
     def plain(self):
         """Whether the next token depends on nothing but the logits, the temperature and where the distribution is cut."""
         p = self.p
-        return not (p.logprobs or self._penalties or self._bias or self.n_out < p.min_tokens)
+        return self._grammar is None and not (p.logprobs or self._penalties or self._bias or self.n_out < p.min_tokens)
+
+    @property
+    def told_ok(self):
+        """Whether device-side Told draws can short-circuit full-vocabulary logits readback for the next token."""
+        p = self.p
+        if p.logprobs or self._penalties or self._bias or self.n_out < p.min_tokens:
+            return False
+        return self._grammar is None or not self._grammar.active or p.greedy
 
     def follow(self, drafts, told, row):
         """The tokens behind [last, *drafts] and their logprobs, as speculate() with direct draws, without all logits. told(i, options, u) says
@@ -283,7 +329,11 @@ class HostSampler:
         self._opts.top_p = min(self._opts.top_p, 1-1e-9)
         for d in (*drafts, None):
             i, u = len(outs), 0. if p.greedy else self.rng.random()
-            tok, lp = told(i, self._opts, u) if self.plain else None, None
+            tok, lp = None, None
+            if self.told_ok:
+                cand = told(i, self._opts, u)
+                if cand is not None and (self._grammar is None or self._grammar.is_allowed(cand)):
+                    tok = cand
             if tok is None:
                 tok, lp = self._sample_row(row(i), u=u)
             outs.append(tok)
@@ -303,16 +353,19 @@ class HostSampler:
         with probability p(d). This keeps the seeded RNG stream invariant
         when a paged request moves between batched and solo execution.
         """
-        p = self.p
         drafts = list(drafts)
         if rows.ndim != 2 or rows.shape[0] < len(drafts) + 1 or rows.shape[1] != VOCAB:
             raise ValueError('need one logits row per verified input')
         if direct_draw and len(drafts) >= 5 and (kept := self._block(rows[:len(drafts)+1], drafts)):
             return kept, None
+        return self.verify(drafts, rows.__getitem__, direct_draw=direct_draw)
+
+    def verify(self, drafts, row, *, direct_draw=True):
+        p = self.p
         outs, lps = [], ([] if p.logprobs else None)
         for i in range(len(drafts) + 1):
             d = drafts[i] if i < len(drafts) else None
-            tok, lp = self._sample_row(rows[i], None if direct_draw else d)
+            tok, lp = self._sample_row(row(i), None if direct_draw else d)
             outs.append(tok)
             self._commit(tok)
             if lps is not None:
