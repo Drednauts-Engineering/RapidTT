@@ -39,7 +39,7 @@ RING, BESIDE = 512 << 10, 40 << 10  # bytes of L1: for the weights that come ahe
 
 class Glimmer(Net):
     model, vocab, context = MODEL, MODEL.vocab, MODEL.context
-    widths = 8, 32
+    widths = 8, 16, 32
     people = 8                      # nn/attention.py gives each of them columns of cores of its own, of the 11 of a card
     copy_first = 31                 # a step of 32 rows costs it little more than one of 8
     # Rows of a chunk. Each half of the cores of a card computes half of its rows of tiles: of 1,920 four cards would have 15 each, and one half would

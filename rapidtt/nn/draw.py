@@ -51,11 +51,11 @@ def tell(cards, y, rows, words, vocabulary, rest, cap=None):
     p.buffer(18, here, 'uint32', -(-each//32), page=4096)
     for _ in range(3):
         p.semaphore()
-    form = dict(rows=tall, each=each, parts=cores, words=words//32, vocabulary=-(-vocabulary//32), reach=REACH, cap=bool(cap))
+    form = dict(rows=tall, most=rows.most, each=each, parts=cores, words=words//32, vocabulary=-(-vocabulary//32), reach=REACH, cap=bool(cap))
     number = cards.number.buffer_address()
     for noc in (0, 1):
         p.move('nn_draw_io', here, noc, common=[number, rows.table.buffer_address()+4*rows.at['heat'], told.buffer_address(), rest.buffer_address()],
-               most=rows.most, last=len(p.all)-1, **form)
+               last=len(p.all)-1, **form)
     p.compute('nn_draw_compute', here, common=[number, *([cap.scale/cap.limit, cap.limit] if cap else ())], full=True, exact=(0, 1), **form)
     p.run(y, rows.table, rest, told)
     return told
