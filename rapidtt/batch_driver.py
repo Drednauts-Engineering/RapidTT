@@ -46,7 +46,7 @@ from .engine import Sequence
 from .host_pool import HostKVPool
 from .host_sampler import EOS, HostSampler, VOCAB
 from .images import FIRST, Grid, pixels as pixels_of
-from .link import IDS
+from .link import Alone, IDS
 from .lookup import Copies
 from .pace import Pace
 from .paged_kv import PAGE_TOKENS
@@ -424,6 +424,25 @@ class BatchDriver(Driver):
                          pages_total=pool.total_pages, pages_used=pool.used_count, pages_free=pool.free_count)
         return stats
 
+    def _reset_caches(self):
+        self._stop_reading()
+        self._flush_before_prefill()
+        self.prefix_pool.clear()
+        if self.radix_tree is not None:
+            self.radix_tree.clear(self.paged_kv)
+        if self.kv_offload is not None and hasattr(self.kv_offload, 'clear'):
+            self.kv_offload.clear()
+        self._slot_hw.clear()
+        self.resident.reset()
+        if self.paged_kv is not None:
+            for slot in range(self._slots):
+                self.paged_kv.free_slot(slot)
+            self.model.sync_page_table()
+        if getattr(self.model, 'drop_image', None) is not None:
+            for base in list(self.images):
+                self.model.drop_image(base)
+        self.images.clear()
+
     def resident_digest(self):
         """What the ranks compare at shutdown: how far they came. Every step has compared its rows already."""
         return f'{self.decisions}:{self.ticks}:{self.steps}:{self.model.input_rows}'
@@ -448,7 +467,8 @@ class BatchDriver(Driver):
         self.emit('ready', info=self.info())
         while True:
             td.check_stop()
-            print(READY, file=self.out or __import__('sys').stderr, flush=True)
+            if self._emit is None:
+                print(READY, file=self.out or __import__('sys').stderr, flush=True)
             with td.waiting():
                 req = self.next_request()
             if req is None:
@@ -463,7 +483,8 @@ class BatchDriver(Driver):
                 self.ping(header)
                 continue
             if op == 'reset':
-                self.emit1('reset')
+                self._reset_caches()
+                self.emit1('reset', id=header.get('id'))
                 continue
             if op == 'generate':
                 # Both ranks read these bytes at the barrier: admit without a decision frame.
@@ -518,22 +539,19 @@ class BatchDriver(Driver):
             return 0, [], [], []
         if self.rank == HEAD:
             ctl = self.control
+            single = isinstance(self.link, Alone)
             if not self.reqs and not self.swapped and not self.backlog:
-                # Nothing to run: one short wait for late FIFO records, then go idle (READY) if still nothing.
-                if isinstance(ctl, BatchControl):
+                if isinstance(ctl, BatchControl) and not getattr(ctl, 'direct', False):
                     ctl.wait(0.05)
-            if isinstance(ctl, BatchControl):
+            if isinstance(ctl, BatchControl) or getattr(ctl, 'direct', False):
                 ctl._drain()
-                # Other ops (ping, shutdown) stay queued for the READY barrier: there is one FIFO for all.
                 while ctl.requests and ctl.requests[0][0].get('op', 'generate') == 'generate':
                     self.backlog.append(ctl.requests.popleft())
             else:
                 ctl._drain()
             stops = [rid for rid in self.reqs if ctl.should_stop(rid) or self.teardown.stop_requested]
-            # Requests stopped before admission are admitted and stopped in the same tick (a 'done' event).
             free = self.max_batch - (len(self.reqs) - len(stops))
             if self.paged_kv is not None and self.reqs and self.backlog:
-                # Do not admit a fresh row just to suspend it at position zero.
                 free = min(free, self._available_pages())
             stops.extend(s['rid'] for s in self.swapped
                          if ctl.should_stop(s['rid']) or self.teardown.stop_requested)
@@ -552,6 +570,8 @@ class BatchDriver(Driver):
             self._backlog_pending = bool(self.backlog)
             if self._backlog_pending:
                 flags |= FLAG_BACKLOG
+            if single:
+                return flags, admits, stops, outs
             head, payload = pack_decision(counter, flags, admits, stops, outs)
             self.link.send(IDS, BATCH_DECISION, 16, head)
             if payload:
@@ -1391,7 +1411,7 @@ class BatchDriver(Driver):
         each of them gets by the IDs, or None. Then the next draft goes in one piece (Draft.confirm). All cards wait for the answer, so what does not depend on the IDs is looked at here. Who hangs up
         behind it is in one more step."""
         ctl, pool, last = self.control, self.paged_kv, []
-        if (self.rank != HEAD or not isinstance(ctl, BatchControl) or len(run) != len(self.reqs) or not said and len(run) <= len(batch_sched.WIDTHS) and self._dspark
+        if (self.rank != HEAD or not (isinstance(ctl, BatchControl) or getattr(ctl, 'direct', False)) or len(run) != len(self.reqs) or not said and len(run) <= len(batch_sched.WIDTHS) and self._dspark
                 or self._reading or self.swapped or self.backlog and len(run) < self.max_batch):
             return None
         for live, rows in run:
@@ -1542,8 +1562,7 @@ class BatchDriver(Driver):
                 yield None
 
     def _news(self):
-        """Rank 1: whether a request or a stop waits in the FIFO."""
-        return isinstance(self.control, BatchControl) and self.control.news()
+        return (isinstance(self.control, BatchControl) or getattr(self.control, 'direct', False)) and self.control.news()
 
     def _multi_block(self, active_reqs, *, shield_rids=()):
         """A step of five to eight rows: the last token of everybody, and the proposals that are worth a row (Engine.draft_multi). Only sampled blocks need an acceptance frame."""

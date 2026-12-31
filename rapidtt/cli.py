@@ -381,7 +381,7 @@ def check_free(plan, machine):
     for host in dict.fromkeys(h for h, _, _ in plan.ranks):
         cards = sorted({n for h, own, _ in plan.ranks if h == host for n in own})
         on(host, launch.SWEEP+'sweep /dev/shm')
-        if who := open_cards(host, cards, machine.profile['runtime']):
+        if who := [w for w in open_cards(host, cards, machine.profile['runtime']) if Path(w[2].split()[0]).name != 'tt-smi']:
             lines = ''.join(f'\n  card {card}: process {pid}  {command}' for card, pid, command in who)
             die(f'cards of {host} are in use. Nothing was started:{lines}')
 
@@ -531,17 +531,36 @@ def run_server(args, machine, plan, front, folder, run_id, stop):
         list(pool.map(lambda p: stage(p[0], folder, digest, p[1], runtime, p[2]), places))
     if stop.is_set():
         return 130
-    commands = []
-    for rank, ((host, path, _), (_, _, visible)) in enumerate(zip(places, plan.ranks)):
-        argv = launch.serve_worker_argv(path, rank, plan.layout, len(places))
-        if visible is not None:
-            argv = ['env', f'TT_VISIBLE_DEVICES={visible}', *argv]
-        commands.append([*launch.to(host), 'exec '+shlex.join(argv)])
+    direct = len(plan.ranks) == 1 and plan.ranks[0][0] == 'localhost' and os.environ.get('RAPIDTT_SUBPROCESS_WORKER') != '1'
     address = ['--host', args.host, '--port', str(args.port)]
-    spec = dict(commands=commands, control=launch.serve_control_argv(launch.to(places[-1][0]), places[-1][1]),
-                trace=str(folder/'serve.trace'), result=str(folder/'serve.json'),
-                server_args=launch.serve_frontend_args(address, str(folder/'server.log'), plan.layout, plan.server),
-                startup_timeout=launch.SERVE_START_TIMEOUT, stop_timeout=launch.SERVE_STOP_TIMEOUT, info=dict(job=run_id, hosts=machine.hosts))
+    if direct:
+        worker_path = places[0][1]
+        visible = plan.ranks[0][2]
+        spec = dict(direct=True, worker_args=[*plan.layout[2], '--rank', '0'],
+                    trace=str(folder/'serve.trace'), result=str(folder/'serve.json'),
+                    server_args=launch.serve_frontend_args(address, str(folder/'server.log'), plan.layout, plan.server),
+                    startup_timeout=launch.SERVE_START_TIMEOUT, stop_timeout=launch.SERVE_STOP_TIMEOUT,
+                    info=dict(job=run_id, hosts=machine.hosts))
+        proc_env = dict(os.environ, NUMPY_MADVISE_HUGEPAGE='0',
+                        TT_METAL_DISPATCH_TIMEOUT_COMMAND_TO_EXECUTE=f'RAPIDTT_MEASURE=probe timeout 60 {worker_path}/python -W ignore -B -m tools.measure.stuck </dev/null >&2')
+        if visible is not None:
+            proc_env['TT_VISIBLE_DEVICES'] = visible
+        proc_cmd = [str(Path(worker_path)/'python'), '-B', '-c', launch.SERVE_FRONTEND, str(folder/'serve.spec')]
+        proc_cwd = worker_path
+    else:
+        commands = []
+        for rank, ((host, path, _), (_, _, visible)) in enumerate(zip(places, plan.ranks)):
+            argv = launch.serve_worker_argv(path, rank, plan.layout, len(places))
+            if visible is not None:
+                argv = ['env', f'TT_VISIBLE_DEVICES={visible}', *argv]
+            commands.append([*launch.to(host), 'exec '+shlex.join(argv)])
+        spec = dict(commands=commands, control=launch.serve_control_argv(launch.to(places[-1][0]), places[-1][1]),
+                    trace=str(folder/'serve.trace'), result=str(folder/'serve.json'),
+                    server_args=launch.serve_frontend_args(address, str(folder/'server.log'), plan.layout, plan.server),
+                    startup_timeout=launch.SERVE_START_TIMEOUT, stop_timeout=launch.SERVE_STOP_TIMEOUT, info=dict(job=run_id, hosts=machine.hosts))
+        proc_env = None
+        proc_cmd = [str(front.path/'python'), '-B', '-c', launch.SERVE_FRONTEND, str(folder/'serve.spec')]
+        proc_cwd = front.path
     (folder/'serve.spec').write_text(json.dumps(spec, indent=1))
     front.describe(plan.active)
     name = launch.serve_address(args.host)
@@ -549,7 +568,7 @@ def run_server(args, machine, plan, front, folder, run_id, stop):
     if name not in ('127.0.0.1', '::1', 'localhost') and not os.environ.get('RAPIDTT_API_KEY') and not any(o.startswith('--api-key') for o in plan.server):
         say('anybody who reaches this port can use the server: set RAPIDTT_API_KEY')
     with (folder/'frontend.log').open('xb') as log:
-        server = subprocess.Popen([str(front.path/'python'), '-B', '-c', launch.SERVE_FRONTEND, str(folder/'serve.spec')], cwd=front.path,
+        server = subprocess.Popen(proc_cmd, cwd=proc_cwd, env=proc_env,
                                   stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, start_new_session=True, preexec_fn=launch.pdeathsig)
     ready = False
     # A file for every kind of server that has been ready on these cards.

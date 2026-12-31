@@ -139,22 +139,38 @@ def read_request(src, *, eof_ok=True):
 
     The header line is read one byte at a time: the stream may be the engine's unbuffered Fabric control
     channel, which must never be read ahead (run.session follows the same rule)."""
-    line = bytearray()
-    while True:
-        b = src.read(1)
-        if not b:
-            if line.strip():
-                raise EOFError('truncated request header')
+    if isinstance(src, io.BytesIO):
+        raw = src.readline(MAX_HEADER)
+        if not raw:
             if not eof_ok:
                 raise ChannelClosed('request channel closed (EOF)')
             return None
-        if b == b'\n':
-            if not line.strip():
-                return None      # an empty line ends the session, as in run.session
-            break
-        line.extend(b)
-        if len(line) >= MAX_HEADER:
-            raise ProtocolError('request header too large')
+        if not raw.endswith(b'\n'):
+            if len(raw) >= MAX_HEADER:
+                raise ProtocolError('request header too large')
+            if raw.strip():
+                raise EOFError('truncated request header')
+            return None
+        if not raw.strip():
+            return None
+        line = raw[:-1]
+    else:
+        line = bytearray()
+        while True:
+            b = src.read(1)
+            if not b:
+                if line.strip():
+                    raise EOFError('truncated request header')
+                if not eof_ok:
+                    raise ChannelClosed('request channel closed (EOF)')
+                return None
+            if b == b'\n':
+                if not line.strip():
+                    return None
+                break
+            line.extend(b)
+            if len(line) >= MAX_HEADER:
+                raise ProtocolError('request header too large')
     header = json.loads(line)
     if not isinstance(header, dict):
         raise ProtocolError('request header must be an object')
