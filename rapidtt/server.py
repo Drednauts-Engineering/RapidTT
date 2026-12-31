@@ -28,6 +28,7 @@ from dataclasses import replace
 from email.utils import formatdate
 from http import HTTPStatus
 
+from . import grammar
 from .chat_format import NAME, Delta, EncodingError, ReasoningMemo, StopMatcher, tokenizer, tools_from_request
 from .engine import Engine
 from .engine_service import EngineRequest, EngineService, MockBackend
@@ -37,7 +38,7 @@ from .server_args import add_server_args  # noqa: F401 (re-export)
 from .server_metrics import Metrics
 from .server_protocol import (CONTEXT, APIError, bad, coalesce, common, finish_reason, legacy_functions,
                               logprobs_chat, logprobs_legacy, merge_extra_body, model_card, now,
-                              response_format, rid, tool_choice, usage)
+                              response_format, response_format_grammar, rid, tool_choice, usage)
 from .spec import LAYOUT, MODEL
 from .think_guard import GuardConfig
 
@@ -394,7 +395,8 @@ class ChoiceRun:
         stops = self.user_stops | self.eos_ids-{MODEL.eos}      # of the engine's own only this one
         if internal_think_stop:
             stops |= {self.tok.think_end}
-        params = replace(self.params, stop_token_ids=tuple(sorted(stops)))
+        params = replace(self.params, stop_token_ids=tuple(sorted(stops)),
+                         grammar_after_token=None if self.handles else self.params.grammar_after_token)
         req = EngineRequest(id=rid('req-'), prompt=ids, max_tokens=self.max_tokens - self.count, params=params,
                             cache=self.cache, priority=self.priority, images=self.images, others=self.others)
         return self.app.service.submit(req)
@@ -506,6 +508,7 @@ class App:
                  force_include_usage=False, keep_alive_timeout=None, read_timeout=None, write_timeout=None,
                  max_connections=None):
         self.tok, self.service, self.metrics = tok, service, metrics
+        grammar.register_tokenizer(self.tok)
         self.served = list(served)
         self.api_key = api_key
         self.cors = cors
@@ -926,12 +929,20 @@ class App:
         tools = self._tools(legacy_functions(body))
         choice = tool_choice(body, tools)
         rf = response_format(body)
+        grammar_schema = response_format_grammar(body)
         messages = body.get('messages')
         if self.reasoning_memo is not None and isinstance(messages, list):
             messages = self.reasoning_memo.restore(messages)
         begin = time.monotonic()
         prompt = await self._render(body, messages, tools=tools, choice=choice, rf=rf)
         text_s = time.monotonic()-begin
+        if grammar_schema is not None:
+            try:
+                c.params = replace(c.params, json_schema=grammar_schema,
+                                   grammar_after_token=self.tok.think_end if prompt.thinking else None).validate()
+                grammar.validate_json_schema(grammar_schema)
+            except ValueError as exc:
+                raise bad(str(exc), 'response_format') from None
         forced_text, forced_ids, after_think = self._forced(prompt)
         parallel = body.get('parallel_tool_calls', True) is not False
         max_tokens = self._check_len(len(prompt.ids) + (0 if after_think else len(forced_ids)), c.max_tokens)
