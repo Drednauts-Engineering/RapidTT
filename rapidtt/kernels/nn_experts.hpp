@@ -53,14 +53,18 @@ constexpr uint32_t swap(uint32_t n) {
     return n;
 }
 inline uint32_t number() { return swap(spread::number()); }
-// Where this core stands among those that get what is left over. While all of them read, the weights come to some columns of the grid later than to others, always to the same ones: for a unit those
-// of columns 3 to 5 take 7 to 12 % longer than the one in the middle, and those of column 0 15 % less (12/25, six runs with 550 units that begin at different banks). The rows at the bottom are a
-// little faster, too.
+// Where this core stands among those that get what is left over. Row-major top-down prioritizes faster top rows (y=0..4) before slower bottom rows (y=7..9).
 inline uint32_t rank() {
     constexpr uint32_t rows = cores/NN_WIDE;
+#ifdef NN_FUSED
+    constexpr uint8_t col_order[] = {9, 10, 4, 5, 6, 7, 8, 0, 1, 2, 3};
+    const uint32_t x = get_absolute_logical_x(), y = get_absolute_logical_y();
+    return y*NN_WIDE+(NN_WIDE == sizeof col_order ? col_order[x] : x);
+#else
     constexpr uint8_t order[] = {0, 2, 7, 8, 9, 10, 1, 4, 5, 6, 3};
     const uint32_t x = get_absolute_logical_x();
     return rows*(NN_WIDE == sizeof order ? order[x] : x)+rows-1-get_absolute_logical_y();
+#endif
 }
 constexpr uint32_t cb_z = 0, cb_routed = 1, cb_shared = 2, cb_hidden = 3, cb_parts = 6, cb_sum = 16, cb_y = 17;
 constexpr uint32_t cb_added = 21;                                       // no data: the sum of a heap stands where it began
