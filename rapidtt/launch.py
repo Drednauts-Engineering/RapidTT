@@ -109,25 +109,33 @@ SERVE_START_TIMEOUT = 3600
 SERVE_STOP_TIMEOUT = 300
 SERVE_FRONTEND = r"""
 import argparse, asyncio, json, os, signal, sys
-signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGTERM])      # it waits until something listens to it
+signal.pthread_sigmask(signal.SIG_BLOCK, [signal.SIGTERM])
 spec = json.load(open(sys.argv[1]))
-from rapidtt.pair_transport import PairBackend, PairTransport
 from rapidtt.server import build_app, run_app
 from rapidtt.server_args import add_server_args
 p = argparse.ArgumentParser()
 add_server_args(p)
 args = p.parse_args(spec['server_args'])
-transport = PairTransport(spec['commands'], control_command=spec['control'], log_path=spec['trace'],
-                          startup_timeout=spec['startup_timeout'])
-if args.max_batch > 1:
-    from rapidtt.batch_backend import BatchPairBackend
-    backend = BatchPairBackend(transport, max_batch=args.max_batch, close_timeout=spec['stop_timeout'])
+direct = bool(spec.get('direct'))
+transport = None
+if direct:
+    from rapidtt.direct_backend import DirectBackend
+    backend = DirectBackend(spec['worker_args'], log_path=spec['trace'],
+                            startup_timeout=spec['startup_timeout'], close_timeout=spec['stop_timeout'],
+                            max_batch=args.max_batch)
 else:
-    backend = PairBackend(transport, close_timeout=spec['stop_timeout'])
+    from rapidtt.pair_transport import PairBackend, PairTransport
+    transport = PairTransport(spec['commands'], control_command=spec['control'], log_path=spec['trace'],
+                              startup_timeout=spec['startup_timeout'])
+    if args.max_batch > 1:
+        from rapidtt.batch_backend import BatchPairBackend
+        backend = BatchPairBackend(transport, max_batch=args.max_batch, close_timeout=spec['stop_timeout'])
+    else:
+        backend = PairBackend(transport, close_timeout=spec['stop_timeout'])
 result = {}
 async def main():
     server = asyncio.create_task(run_app(app, args, exit_on_failure=True))
-    await asyncio.sleep(0)              # now it has its handlers
+    await asyncio.sleep(0)
     signal.pthread_sigmask(signal.SIG_UNBLOCK, [signal.SIGTERM])
     await server
 try:
@@ -140,16 +148,34 @@ except BaseException as exc:
 finally:
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
-    try:
-        codes = transport.close(timeout=spec['stop_timeout']) if transport.procs else []
-    except BaseException as exc:
-        codes = None
-        result['close_error'] = repr(exc)[:500]
-    result.update(ranks_started=bool(transport.procs), exit_codes=codes, teardown=transport.teardown,
-                  dead=transport.dead, healthy=bool(getattr(backend, 'healthy', False)))
+    if direct:
+        try:
+            codes = backend.close_sync()
+        except BaseException as exc:
+            codes = None
+            result['close_error'] = repr(exc)[:500]
+        result.update(ranks_started=backend.started_worker, exit_codes=codes, teardown=backend.teardown,
+                      dead=backend.dead, healthy=bool(getattr(backend, 'healthy', False)))
+    else:
+        try:
+            codes = transport.close(timeout=spec['stop_timeout']) if transport.procs else []
+        except BaseException as exc:
+            codes = None
+            result['close_error'] = repr(exc)[:500]
+        result.update(ranks_started=bool(transport.procs), exit_codes=codes, teardown=transport.teardown,
+                      dead=transport.dead, healthy=bool(getattr(backend, 'healthy', False)))
     with open(spec['result'] + '.tmp', 'w') as f:
         json.dump(result, f, default=str)
     os.replace(spec['result'] + '.tmp', spec['result'])
+    if direct and backend.teardown.get('released'):
+        import threading
+        code = 0 if result.get('exit_codes') == [0] else 1
+        t = threading.Timer(10.0, os._exit, args=(code,))
+        t.daemon = True
+        t.start()
+        sys.stdout.flush()
+        sys.stderr.flush()
+        sys.exit(code)
 """
 def serve_layout(options, server=()):
     """(batch, slot context, engine flags) from the engine options that are given."""

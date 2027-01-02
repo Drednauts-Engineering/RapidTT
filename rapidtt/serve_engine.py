@@ -44,14 +44,12 @@ class Driver:
     image_tokens = 0            # positions that an image can have. 0: requests with images are refused
 
     def __init__(self, model, link, *, requests=None, control=None, lookahead=None, chunk=16,
-                 rewind_limit=REWIND_LIMIT, out=None, teardown=None):
+                 rewind_limit=REWIND_LIMIT, out=None, teardown=None, emit=None):
         self.IDS = IDS
         self.model, self.link = model, link
         self.rank = link.rank
         self.requests = requests if requests is not None else link.source
         self.control = control if control is not None else ControlSource(None)
-        # Of two ranks (serve_worker: requests on the link stream) rank 1 takes the requests from its FIFO and forwards
-        # them to rank 0 (next_request).
         self.forward = (self.rank == HEAD and requests is None and isinstance(link, Link)
                         and getattr(self.control, 'fd', None) is not None)
         self.lookahead = model.draft_block if lookahead is None else lookahead
@@ -61,9 +59,12 @@ class Driver:
         self.out = out
         self.served = 0
         self.teardown = teardown if teardown is not None else Teardown(rank=self.rank)
+        self._emit = emit
 
-    # ---- output -----------------------------------------------------------------------------------------------
     def emit(self, kind, **fields):
+        if self._emit is not None:
+            self._emit(kind, **fields)
+            return
         print(event_line(kind, rank=self.rank, **fields), file=self.out or sys.stderr, flush=True)
 
     def emit1(self, kind, **fields):
@@ -107,6 +108,8 @@ class Driver:
 
         Rank 1 goes on when rank 0 has said that it has the request. The way there leads over the machine of the frontend,
         and if that stands still, the cards of rank 1 would wait for those of rank 0: TT-Metal gives up after 15 s."""
+        if getattr(self.control, 'direct', False):
+            return self.control.next_request()
         if not self.forward:
             req = read_request(self.requests, eof_ok=False)
             if req and req[0].pop('answer', False):

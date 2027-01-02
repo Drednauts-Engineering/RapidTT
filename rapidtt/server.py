@@ -20,6 +20,7 @@ import json
 import os
 import re
 import signal
+import socket
 import sys
 import time
 import traceback
@@ -63,6 +64,12 @@ class Conn:
         self.closed = False
         self.write_timeout = write_timeout     # a client that stops reading is dropped after this
         self.request_id = None
+        sock = writer.get_extra_info('socket')
+        if sock is not None:
+            try:
+                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            except OSError:
+                pass
         peer = writer.get_extra_info('peername')
         self.peer = f'{peer[0]}:{peer[1]}' if isinstance(peer, tuple) else str(peer)
 
