@@ -518,6 +518,15 @@ def serve(args, rest):
             folder.rmdir()
 
 
+def _use_direct_backend(plan, env=None):
+    env = os.environ if env is None else env
+    if env.get('RAPIDTT_SUBPROCESS_WORKER') == '1':
+        return False
+    if len(plan.ranks) != 1 or plan.ranks[0][0] != 'localhost':
+        return False
+    return not plan.model.startswith(('mistral-5-', 'deepseek-v4.1-'))
+
+
 def run_server(args, machine, plan, front, folder, run_id, stop):
     runtime = machine.profile['runtime']
     digest = freeze(folder, plan.active, machine.profile)
@@ -531,7 +540,7 @@ def run_server(args, machine, plan, front, folder, run_id, stop):
         list(pool.map(lambda p: stage(p[0], folder, digest, p[1], runtime, p[2]), places))
     if stop.is_set():
         return 130
-    direct = len(plan.ranks) == 1 and plan.ranks[0][0] == 'localhost' and os.environ.get('RAPIDTT_SUBPROCESS_WORKER') != '1'
+    direct = _use_direct_backend(plan)
     address = ['--host', args.host, '--port', str(args.port)]
     if direct:
         worker_path = places[0][1]

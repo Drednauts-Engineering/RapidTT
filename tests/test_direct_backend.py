@@ -138,6 +138,23 @@ class SingleRankOrderTests(unittest.TestCase):
         req = d.next_request()
         self.assertEqual(req, ({'op': 'ping', 'id': 'p1'}, [], {}))
 
+    def test_aside_models_use_subprocess_worker(self):
+        from rapidtt.cli import _use_direct_backend
+        local_one = [('localhost', [0], None)]
+        for model, expected in [
+            ('mistral-5-nano:standard', False),
+            ('mistral-5-flash:standard', False),
+            ('deepseek-v4.1-lite:standard', False),
+            ('qwen4-35b-a3b:standard', True),
+            ('muse-glimmer-1.5:standard', True),
+        ]:
+            plan = types.SimpleNamespace(ranks=local_one, model=model)
+            self.assertEqual(_use_direct_backend(plan, env={}), expected, model)
+        self.assertFalse(_use_direct_backend(types.SimpleNamespace(ranks=local_one, model='qwen4-35b-a3b:standard'),
+                                             env={'RAPIDTT_SUBPROCESS_WORKER': '1'}))
+        self.assertFalse(_use_direct_backend(types.SimpleNamespace(ranks=[('remote', [0], None)], model='qwen4-35b-a3b:standard'),
+                                             env={}))
+
 
 if __name__ == '__main__':
     unittest.main()
